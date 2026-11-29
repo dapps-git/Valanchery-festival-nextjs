@@ -45,13 +45,14 @@ export async function POST(request: Request) {
     })
     const actualParticipantId = participantDoc?.id || participantId
     const actualCouponId = participantDoc?.couponId || ''
+    const normalizePhone = (ph?: string) => (ph || '').replace(/\D/g, '').slice(-10)
+    const actualPhone = normalizePhone(participantDoc?.phone)
 
-    // 2. Strict Coupon-ID Based Eligibility Validation
-    // - Same phone number CAN participate in Mega and Normal with other coupons
+    // 2. Strict Coupon-ID Based Eligibility Validation (+ Mega winner phone exclusion in Normal)
+    // - Same phone number CAN participate in Mega (including Normal winners)
     // - No coupon can win twice in Mega (cannot win Mega again)
     // - No coupon can win twice in Normal (cannot win Normal again)
-    // - Mega winner coupon cannot participate in Normal
-    // Validated strictly by couponId / participantId, NEVER by phone number.
+    // - Mega winner's coupon AND phone number CANNOT participate in Normal
     const checkConditions: any[] = [{ participantId: actualParticipantId }]
     if (actualCouponId) {
       checkConditions.push({ couponId: actualCouponId })
@@ -98,6 +99,26 @@ export async function POST(request: Request) {
           { ok: false, error: 'Coupons that won Mega Competition cannot participate in Normal Competition.' },
           { status: 400 }
         )
+      }
+      if (actualPhone) {
+        const confirmedWins = await winnersCol.find({ status: 'Confirmed' }).toArray()
+        const megaPartIds = confirmedWins
+          .filter((w: any) => {
+            const p = prizeMap.get(w.prizeId)
+            const d = drawMap.get(w.drawId)
+            return (w.competitionType || d?.competitionType || p?.competitionType) === 'Mega'
+          })
+          .map((w: any) => w.participantId)
+          .filter(Boolean)
+        if (megaPartIds.length > 0) {
+          const megaPartDocs = await participantsCol.find({ id: { $in: megaPartIds } }).toArray()
+          if (megaPartDocs.some((mp: any) => normalizePhone(mp.phone) === actualPhone)) {
+            return NextResponse.json(
+              { ok: false, error: 'This mobile number has already won Mega Competition and cannot participate in Normal Competition.' },
+              { status: 400 }
+            )
+          }
+        }
       }
       if (hasWonNormal) {
         return NextResponse.json(

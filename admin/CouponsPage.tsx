@@ -14,7 +14,7 @@ import {
 import { useApp } from '@/context/AppContext'
 import { api } from '@/lib/api'
 import { exportCouponsToXlsx } from '@/lib/exportCsv'
-import { getMaxSerialNumber } from '@/lib/couponPdfGenerator'
+import { getMaxSerialNumber, getSeriesForGlobalRow } from '@/lib/couponPdfGenerator'
 import { formatShortDate } from '@/lib/format'
 import { DeleteConfirmModal } from '@/components/DeleteConfirmModal'
 
@@ -68,7 +68,8 @@ export function CouponsPage() {
   const handleGenerateAndDownloadCsv = async () => {
     if (count <= 0) return
     setIsGeneratingCsv(true)
-    setProgressMsg(`Generating ${count.toLocaleString()} coupons (${perPrefix.toLocaleString()} each for A, B, C, D starting from #${nextRecommendedSerial})...`)
+    const { prefixes: startPrefixes, rowInSeries: startRowInSeries } = getSeriesForGlobalRow(nextRecommendedSerial)
+    setProgressMsg(`Generating ${count.toLocaleString()} coupons (${perPrefix.toLocaleString()} each for ${startPrefixes.join(', ')} starting from #${startRowInSeries})...`)
 
     try {
       const finalBatchName = batchName.trim() || `Batch #${(data.batches || []).length + 1} (${count.toLocaleString()} pcs)`
@@ -83,7 +84,10 @@ export function CouponsPage() {
       )
 
       const safeName = finalBatchName.replace(/[\\/:*?"<>|]+/g, '_').trim()
-      const fileName = `${safeName}_(A-D).xlsx`
+      const firstPrefix = newCoupons[0]?.prefix || startPrefixes[0]
+      const lastPrefix = newCoupons[newCoupons.length - 1]?.prefix || startPrefixes[3]
+      const seriesLabel = firstPrefix === lastPrefix ? firstPrefix : `${firstPrefix}-${lastPrefix}`
+      const fileName = `${safeName}_(${seriesLabel}).xlsx`
       exportCouponsToXlsx(newCoupons, fileName)
       setProgressMsg('Completed. Saved to database and exported as Excel.')
       setBatchName('')

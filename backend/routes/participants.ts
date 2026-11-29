@@ -223,28 +223,35 @@ router.get('/', requireAdminAuth, async (req, res) => {
       const allWinners = await Winner.find({ status: 'Confirmed' }).lean()
 
       const megaWinnerCoupons = new Set<string>()
+      const megaWinnerPhones = new Set<string>()
       const normalWinnerCoupons = new Set<string>()
+
+      const normalizePhone = (ph?: string) => (ph || '').replace(/\D/g, '').slice(-10)
 
       for (const w of allWinners) {
         const cId = ((w as any).couponId || (w as any).participantCouponId || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase()
+        const ph = normalizePhone((w as any).phone || (w as any).participantPhone)
 
         if (w.competitionType === 'Mega') {
           if (cId) megaWinnerCoupons.add(cId)
           if (w.participantId) megaWinnerCoupons.add(w.participantId)
+          if (ph) megaWinnerPhones.add(ph)
         } else {
           if (cId) normalWinnerCoupons.add(cId)
           if (w.participantId) normalWinnerCoupons.add(w.participantId)
         }
       }
 
-      // Populate missing couponIds from participant records
+      // Populate missing couponIds & Mega winner phones from participant records
       const allWinnerPartIds = Array.from(new Set([...megaWinnerCoupons, ...normalWinnerCoupons])).filter((id) => id.startsWith('VF') || id.length > 5)
       if (allWinnerPartIds.length > 0) {
-        const pDocs = await Participant.find({ id: { $in: allWinnerPartIds } }).select('id couponId').lean()
+        const pDocs = await Participant.find({ id: { $in: allWinnerPartIds } }).select('id couponId phone').lean()
         for (const p of pDocs) {
           const cleanCoupon = (p.couponId || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase()
-          if (megaWinnerCoupons.has(p.id) && cleanCoupon) {
-            megaWinnerCoupons.add(cleanCoupon)
+          const cleanPhone = normalizePhone(p.phone)
+          if (megaWinnerCoupons.has(p.id)) {
+            if (cleanCoupon) megaWinnerCoupons.add(cleanCoupon)
+            if (cleanPhone) megaWinnerPhones.add(cleanPhone)
           }
           if (normalWinnerCoupons.has(p.id) && cleanCoupon) {
             normalWinnerCoupons.add(cleanCoupon)
@@ -258,17 +265,19 @@ router.get('/', requireAdminAuth, async (req, res) => {
 
       const filtered = allParticipants.filter((p) => {
         const cleanCoupon = (p.couponId || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase()
+        const cleanPhone = normalizePhone(p.phone)
 
         if (competitionType === 'Mega') {
-          // Mega: Specific coupon cannot win Mega again
-          // Same phone numbers CAN participate with other coupons!
+          // Mega: Specific coupon cannot win Mega again.
+          // Same phone numbers (including Normal winners) CAN participate with other coupons!
           if (cleanCoupon && megaWinnerCoupons.has(cleanCoupon)) return false
           if (p.id && megaWinnerCoupons.has(p.id)) return false
         } else {
-          // Normal: Specific coupon that won Mega or Normal cannot win Normal again.
-          // Same phone numbers CAN participate with other coupons!
+          // Normal: Specific coupon that won Mega or Normal cannot win Normal again,
+          // AND Mega winner's phone number CANNOT participate in Normal!
           if (cleanCoupon && (megaWinnerCoupons.has(cleanCoupon) || normalWinnerCoupons.has(cleanCoupon))) return false
           if (p.id && (megaWinnerCoupons.has(p.id) || normalWinnerCoupons.has(p.id))) return false
+          if (cleanPhone && megaWinnerPhones.has(cleanPhone)) return false
         }
         return true
       })

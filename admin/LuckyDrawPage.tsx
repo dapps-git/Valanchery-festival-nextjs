@@ -138,7 +138,7 @@ export function LuckyDrawPage() {
           setWheelSlices(codes)
         }
       })
-      .catch(() => {})
+      .catch(() => { })
   }, [eligiblePool, data.coupons])
 
   // Set of prize IDs that have already been awarded or confirmed in winners
@@ -201,14 +201,21 @@ export function LuckyDrawPage() {
         const knownWinners = data.winners || []
 
         const megaWonCoupons = new Set<string>()
+        const megaWonPhones = new Set<string>()
         const normalWonCoupons = new Set<string>()
+        const normalizePhone = (ph?: string) => (ph || '').replace(/\D/g, '').slice(-10)
+        const participantPhoneMap = new Map(
+          (data.participants || []).map((p) => [p.id, normalizePhone(p.phone)])
+        )
 
         knownWinners.forEach((w) => {
           const cId = (w.couponId || (w as any).participantCouponId || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase()
+          const ph = normalizePhone((w as any).phone || (w as any).participantPhone || participantPhoneMap.get(w.participantId))
 
           if (w.competitionType === 'Mega') {
             if (cId) megaWonCoupons.add(cId)
             if (w.participantId) megaWonCoupons.add(w.participantId)
+            if (ph) megaWonPhones.add(ph)
           } else {
             if (cId) normalWonCoupons.add(cId)
             if (w.participantId) normalWonCoupons.add(w.participantId)
@@ -217,14 +224,17 @@ export function LuckyDrawPage() {
 
         const sanitized = res.participants.filter((p) => {
           const c = (p.couponId || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase()
+          const ph = normalizePhone(p.phone)
           if (!c) return false
 
           if (comp === 'Mega') {
             // Mega: Specific coupon cannot win Mega again (same phone numbers CAN participate with other coupons!)
             if (megaWonCoupons.has(c) || (p.id && megaWonCoupons.has(p.id))) return false
           } else {
-            // Normal: Coupon that won Mega or Normal cannot win Normal again (same phone numbers CAN participate with other coupons!)
+            // Normal: Coupon that won Mega or Normal cannot win Normal again,
+            // AND Mega winner's phone number CANNOT participate in Normal!
             if (megaWonCoupons.has(c) || normalWonCoupons.has(c) || (p.id && normalWonCoupons.has(p.id))) return false
+            if (ph && megaWonPhones.has(ph)) return false
           }
           return true
         })
@@ -242,9 +252,8 @@ export function LuckyDrawPage() {
 
   // Exact Competition Eligibility Matrix:
   // - Never won: Mega ✅, Normal ✅
-  // - Won Normal: Mega ✅ (Normal winners can enter Mega with other coupons), Normal ❌ (That coupon cannot win Normal twice)
-  // - Won Mega: Mega ❌ (That coupon cannot win Mega twice), Normal ❌ (That coupon cannot enter Normal)
-  // - Participants with same phone number CAN participate with other coupons in both Mega and Normal! Validated strictly by couponId.
+  // - Won Normal: Mega ✅ (Normal winners can enter Mega with other coupons or same phone), Normal ❌ (That coupon cannot win Normal twice)
+  // - Won Mega: Mega ❌ (That coupon cannot win Mega twice), Normal ❌ (Mega winner's coupon AND phone number cannot enter Normal)
   const computeFallbackPool = (comp: CompetitionType) => {
     const winners = data.winners || []
     const prizes = data.prizes || []
@@ -253,8 +262,13 @@ export function LuckyDrawPage() {
 
     const prizeMap = new Map(prizes.map((p) => [p.id, p]))
     const drawMap = new Map(draws.map((d) => [d.id, d]))
+    const normalizePhone = (ph?: string) => (ph || '').replace(/\D/g, '').slice(-10)
+    const participantPhoneMap = new Map(
+      allParticipants.map((p) => [p.id, normalizePhone(p.phone)])
+    )
 
     const megaWinnerCoupons = new Set<string>()
+    const megaWinnerPhones = new Set<string>()
     const normalWinnerCoupons = new Set<string>()
 
     winners.forEach((w) => {
@@ -267,10 +281,12 @@ export function LuckyDrawPage() {
         'Normal'
 
       const cId = (w.couponId || (w as any).participantCouponId || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase()
+      const ph = normalizePhone((w as any).phone || (w as any).participantPhone || participantPhoneMap.get(w.participantId))
 
       if (compType === 'Mega') {
         if (w.participantId) megaWinnerCoupons.add(w.participantId)
         if (cId) megaWinnerCoupons.add(cId)
+        if (ph) megaWinnerPhones.add(ph)
       } else {
         if (w.participantId) normalWinnerCoupons.add(w.participantId)
         if (cId) normalWinnerCoupons.add(cId)
@@ -291,9 +307,10 @@ export function LuckyDrawPage() {
     } else {
       filtered = participants.filter((p) => {
         const c = (p.couponId || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase()
-        // In Normal: same phone numbers can participate with other coupons! Only exclude won coupons.
+        const ph = normalizePhone(p.phone)
         if (megaWinnerCoupons.has(p.id) || (c && megaWinnerCoupons.has(c))) return false
         if (normalWinnerCoupons.has(p.id) || (c && normalWinnerCoupons.has(c))) return false
+        if (ph && megaWinnerPhones.has(ph)) return false
         return true
       })
     }
@@ -306,7 +323,7 @@ export function LuckyDrawPage() {
     fetchEligibleParticipants(competitionType)
     setSelectedPrizeId(null)
     resetSpin()
-  }, [competitionType])
+  }, [competitionType, (data.participants || []).length])
 
   // Wheel animation states
   const [phase, setPhase] = useState<Phase>('ready')
@@ -452,7 +469,7 @@ export function LuckyDrawPage() {
         resetSpin()
         // Refresh pool immediately from database to remove winner
         fetchEligibleParticipants(competitionType)
-        await refreshData().catch(() => {})
+        await refreshData().catch(() => { })
       } else {
         setConfirmError(res.error || 'Backend validation rejected this winner.')
       }
@@ -546,11 +563,10 @@ export function LuckyDrawPage() {
               if (phase === 'spinning' || phase === 'verifying') return
               setCompetitionType('Mega')
             }}
-            className={`py-2 px-5 text-xs font-bold tracking-wider uppercase transition flex items-center gap-2 cursor-pointer rounded-[2px] ${
-              competitionType === 'Mega'
+            className={`py-2 px-5 text-xs font-bold tracking-wider uppercase transition flex items-center gap-2 cursor-pointer rounded-[2px] ${competitionType === 'Mega'
                 ? 'bg-[#a25912] text-white'
                 : 'bg-white border border-[#dedede] text-stone-700 hover:bg-stone-50'
-            }`}
+              }`}
           >
             <Trophy size={14} className={competitionType === 'Mega' ? 'text-amber-200' : 'text-stone-500'} />
             <span>MEGA COMPETITION</span>
@@ -562,11 +578,10 @@ export function LuckyDrawPage() {
               if (phase === 'spinning' || phase === 'verifying') return
               setCompetitionType('Normal')
             }}
-            className={`py-2 px-5 text-xs font-bold tracking-wider uppercase transition flex items-center gap-2 cursor-pointer rounded-[2px] ${
-              competitionType === 'Normal'
+            className={`py-2 px-5 text-xs font-bold tracking-wider uppercase transition flex items-center gap-2 cursor-pointer rounded-[2px] ${competitionType === 'Normal'
                 ? 'bg-[#a25912] text-white'
                 : 'bg-white border border-[#dedede] text-stone-700 hover:bg-stone-50'
-            }`}
+              }`}
           >
             <Gift size={14} className={competitionType === 'Normal' ? 'text-amber-200' : 'text-stone-500'} />
             <span>NORMAL COMPETITION</span>
@@ -746,8 +761,8 @@ export function LuckyDrawPage() {
               {competitionGifts.length === 0
                 ? `All ${competitionType} Gifts Awarded`
                 : isSpinningWheel
-                ? `Spinning ${competitionType} Wheel...`
-                : `Start ${competitionType} Spin →`}
+                  ? `Spinning ${competitionType} Wheel...`
+                  : `Start ${competitionType} Spin →`}
             </span>
           </button>
         )}
@@ -895,9 +910,8 @@ export function LuckyDrawPage() {
             <div className="flex items-center justify-between border-b border-[#E8E3D8] pb-3">
               <div className="flex items-center gap-2">
                 <span
-                  className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-[3px] ${
-                    competitionType === 'Mega' ? 'bg-amber-100 text-amber-900' : 'bg-cyan-100 text-cyan-900'
-                  }`}
+                  className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-[3px] ${competitionType === 'Mega' ? 'bg-amber-100 text-amber-900' : 'bg-cyan-100 text-cyan-900'
+                    }`}
                 >
                   {competitionType}
                 </span>
@@ -924,9 +938,8 @@ export function LuckyDrawPage() {
                       setShowPrizeSelector(false)
                       setToast(`Active gift set to "${p.name}"!`)
                     }}
-                    className={`w-full p-2.5 flex items-center gap-3 text-left transition cursor-pointer ${
-                      isSelected ? 'bg-[#FAF8F5]' : 'hover:bg-stone-50'
-                    }`}
+                    className={`w-full p-2.5 flex items-center gap-3 text-left transition cursor-pointer ${isSelected ? 'bg-[#FAF8F5]' : 'hover:bg-stone-50'
+                      }`}
                   >
                     {p.image ? (
                       <img
@@ -936,11 +949,10 @@ export function LuckyDrawPage() {
                       />
                     ) : (
                       <div
-                        className={`w-10 h-10 rounded-[3px] border flex items-center justify-center shrink-0 ${
-                          competitionType === 'Mega'
+                        className={`w-10 h-10 rounded-[3px] border flex items-center justify-center shrink-0 ${competitionType === 'Mega'
                             ? 'bg-amber-50 border-amber-200 text-amber-700'
                             : 'bg-cyan-50 border-cyan-200 text-cyan-700'
-                        }`}
+                          }`}
                       >
                         {competitionType === 'Mega' ? <Trophy size={16} /> : <Gift size={16} />}
                       </div>

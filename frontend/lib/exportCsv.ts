@@ -22,70 +22,84 @@ export function formatParticipantsForExcelCsv(
   return '\uFEFF' + header + rows.join('\r\n')
 }
 
+const SERIES_LETTERS = [
+  ['A', 'B', 'C', 'D'],
+  ['E', 'F', 'G', 'H'],
+  ['I', 'J', 'K', 'L'],
+  ['M', 'N', 'O', 'P'],
+  ['Q', 'R', 'S', 'T'],
+  ['U', 'V', 'W', 'X'],
+]
+
+function getSlotIndex(prefixChar: string): number {
+  const upper = (prefixChar || 'A').toUpperCase()
+  for (const group of SERIES_LETTERS) {
+    const idx = group.indexOf(upper)
+    if (idx !== -1) return idx
+  }
+  return 0
+}
+
+function getGlobalSerialSortKey(serialNo: string): number {
+  const match = serialNo.match(/^([A-Z])(\d+)/i)
+  if (match) {
+    const letter = match[1].toUpperCase()
+    const num = parseInt(match[2], 10) || 0
+    const seriesIdx = SERIES_LETTERS.findIndex((g) => g.includes(letter))
+    return (seriesIdx >= 0 ? seriesIdx : 0) * 100000 + num
+  }
+  return parseInt(serialNo.replace(/\D/g, ''), 10) || 0
+}
+
 export function exportCouponsToXlsx(
   coupons: Array<{ id: string; serialNo?: string; prefix?: string }>,
   filename: string
 ): void {
-  // Separate coupons into 4 prefix groups: A, B, C, D
-  const groupA: Array<{ id: string; serialNo: string }> = []
-  const groupB: Array<{ id: string; serialNo: string }> = []
-  const groupC: Array<{ id: string; serialNo: string }> = []
-  const groupD: Array<{ id: string; serialNo: string }> = []
+  // Separate coupons into 4 prefix slots: (A/E/I..), (B/F/J..), (C/G/K..), (D/H/L..)
+  const groups: [
+    Array<{ id: string; serialNo: string }>,
+    Array<{ id: string; serialNo: string }>,
+    Array<{ id: string; serialNo: string }>,
+    Array<{ id: string; serialNo: string }>,
+  ] = [[], [], [], []]
 
   const hasExplicitPrefixes = coupons.some(
-    (c) => c.prefix || (c.serialNo && /^[A-D]/i.test(c.serialNo))
+    (c) => c.prefix || (c.serialNo && /^[A-Z]/i.test(c.serialNo))
   )
 
   if (hasExplicitPrefixes) {
     for (const c of coupons) {
       const p = (c.prefix || (c.serialNo ? c.serialNo[0] : 'A')).toUpperCase()
       const item = { id: c.id, serialNo: c.serialNo || c.id }
-      if (p === 'A') groupA.push(item)
-      else if (p === 'B') groupB.push(item)
-      else if (p === 'C') groupC.push(item)
-      else if (p === 'D') groupD.push(item)
-      else groupA.push(item)
+      groups[getSlotIndex(p)].push(item)
     }
   } else {
     // Split into 4 equal groups
     const count = coupons.length
     const base = Math.floor(count / 4)
     const rem = count % 4
-    const countA = base + (rem >= 1 ? 1 : 0)
-    const countB = base + (rem >= 2 ? 1 : 0)
-    const countC = base + (rem >= 3 ? 1 : 0)
-
+    const counts = [
+      base + (rem >= 1 ? 1 : 0),
+      base + (rem >= 2 ? 1 : 0),
+      base + (rem >= 3 ? 1 : 0),
+      count - (base * 3 + Math.min(rem, 3)),
+    ]
+    const defaultPrefixes = ['A', 'B', 'C', 'D']
     let idx = 0
-    for (let i = 0; i < countA; i++) {
-      const c = coupons[idx++]
-      if (c) groupA.push({ id: c.id, serialNo: `A${String(i + 1).padStart(5, '0')}` })
-    }
-    for (let i = 0; i < countB; i++) {
-      const c = coupons[idx++]
-      if (c) groupB.push({ id: c.id, serialNo: `B${String(i + 1).padStart(5, '0')}` })
-    }
-    for (let i = 0; i < countC; i++) {
-      const c = coupons[idx++]
-      if (c) groupC.push({ id: c.id, serialNo: `C${String(i + 1).padStart(5, '0')}` })
-    }
-    while (idx < count) {
-      const c = coupons[idx++]
-      const i = groupD.length
-      if (c) groupD.push({ id: c.id, serialNo: `D${String(i + 1).padStart(5, '0')}` })
+    for (let slot = 0; slot < 4; slot++) {
+      for (let i = 0; i < counts[slot]; i++) {
+        const c = coupons[idx++]
+        if (c) groups[slot].push({ id: c.id, serialNo: `${defaultPrefixes[slot]}${String(i + 1).padStart(5, '0')}` })
+      }
     }
   }
 
-  // Sort every prefix group in ascending sequential order (1 -> 25000)
-  const sortBySerialAsc = (a: { id: string; serialNo: string }, b: { id: string; serialNo: string }) => {
-    const numA = parseInt(a.serialNo.replace(/\D/g, ''), 10) || 0
-    const numB = parseInt(b.serialNo.replace(/\D/g, ''), 10) || 0
-    return numA - numB
-  }
+  // Sort every prefix slot in ascending sequential order
+  const sortBySerialAsc = (a: { id: string; serialNo: string }, b: { id: string; serialNo: string }) =>
+    getGlobalSerialSortKey(a.serialNo) - getGlobalSerialSortKey(b.serialNo)
 
-  groupA.sort(sortBySerialAsc)
-  groupB.sort(sortBySerialAsc)
-  groupC.sort(sortBySerialAsc)
-  groupD.sort(sortBySerialAsc)
+  groups.forEach((g) => g.sort(sortBySerialAsc))
+  const [groupA, groupB, groupC, groupD] = groups
 
   const maxRows = Math.max(groupA.length, groupB.length, groupC.length, groupD.length)
 
@@ -103,8 +117,10 @@ export function exportCouponsToXlsx(
 
   const rows: any[][] = [headers]
 
-  const format5Digit = (prefix: string, item?: { id: string; serialNo: string }, fallbackIdx = 1) => {
+  const format5Digit = (fallbackPrefix: string, item?: { id: string; serialNo: string }, fallbackIdx = 1) => {
     if (!item) return ''
+    const prefixMatch = item.serialNo.match(/^[A-Z]/i)
+    const prefix = prefixMatch ? prefixMatch[0].toUpperCase() : fallbackPrefix
     const match = item.serialNo.match(/\d+/)
     const num = match ? parseInt(match[0], 10) : fallbackIdx
     return `${prefix}${String(num).padStart(5, '0')}`
@@ -149,30 +165,25 @@ export function formatCouponsForExcelCsv(
   coupons: Array<{ id: string; serialNo?: string; prefix?: string }>
 ): string {
   const header = 'Sl No. 1,Reg Code 01,Sl No. 2,Reg Code 02,Sl No. 3,Reg Code 03,Sl No. 4,Reg Code 04\r\n'
-  const groupA: any[] = []
-  const groupB: any[] = []
-  const groupC: any[] = []
-  const groupD: any[] = []
+  const groups: [any[], any[], any[], any[]] = [[], [], [], []]
 
   for (const c of coupons) {
     const p = (c.prefix || (c.serialNo ? c.serialNo[0] : 'A')).toUpperCase()
-    if (p === 'A') groupA.push(c)
-    else if (p === 'B') groupB.push(c)
-    else if (p === 'C') groupC.push(c)
-    else groupD.push(c)
+    groups[getSlotIndex(p)].push(c)
   }
 
+  const [groupA, groupB, groupC, groupD] = groups
   const max = Math.max(groupA.length, groupB.length, groupC.length, groupD.length)
   const rows: string[] = []
 
   for (let i = 0; i < max; i++) {
-    const aSn = groupA[i]?.serialNo || `A${String(i + 1).padStart(5, '0')}`
+    const aSn = groupA[i]?.serialNo || (groupA[i] ? `A${String(i + 1).padStart(5, '0')}` : '')
     const aId = groupA[i]?.id || ''
-    const bSn = groupB[i]?.serialNo || `B${String(i + 1).padStart(5, '0')}`
+    const bSn = groupB[i]?.serialNo || (groupB[i] ? `B${String(i + 1).padStart(5, '0')}` : '')
     const bId = groupB[i]?.id || ''
-    const cSn = groupC[i]?.serialNo || `C${String(i + 1).padStart(5, '0')}`
+    const cSn = groupC[i]?.serialNo || (groupC[i] ? `C${String(i + 1).padStart(5, '0')}` : '')
     const cId = groupC[i]?.id || ''
-    const dSn = groupD[i]?.serialNo || `D${String(i + 1).padStart(5, '0')}`
+    const dSn = groupD[i]?.serialNo || (groupD[i] ? `D${String(i + 1).padStart(5, '0')}` : '')
     const dId = groupD[i]?.id || ''
     rows.push(`${aSn},${aId},${bSn},${bId},${cSn},${cId},${dSn},${dId}`)
   }
