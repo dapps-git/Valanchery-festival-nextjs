@@ -44,10 +44,51 @@ export function generateUniqueCouponId(existingIds: Set<string>): string {
   }
 }
 
+export const PREFIX_SERIES = [
+  ['A', 'B', 'C', 'D'],
+  ['E', 'F', 'G', 'H'],
+  ['I', 'J', 'K', 'L'],
+  ['M', 'N', 'O', 'P'],
+  ['Q', 'R', 'S', 'T'],
+  ['U', 'V', 'W', 'X'],
+] as const
+export const SERIES_ROW_LIMIT = 100000 // 100,000 per prefix × 4 = 400,000 (4 Lakh) coupons per series
 export const PREFIXES = ['A', 'B', 'C', 'D'] as const
-export type CouponPrefix = (typeof PREFIXES)[number]
+export type CouponPrefix = string
 
-// Calculate the highest serial number across all batches and coupons
+export function getSeriesForGlobalRow(globalRow: number): {
+  prefixes: readonly [string, string, string, string]
+  rowInSeries: number
+} {
+  const safeRow = Math.max(1, globalRow)
+  const seriesIndex = Math.min(Math.floor((safeRow - 1) / SERIES_ROW_LIMIT), PREFIX_SERIES.length - 1)
+  const rowInSeries = ((safeRow - 1) % SERIES_ROW_LIMIT) + 1
+  return { prefixes: PREFIX_SERIES[seriesIndex], rowInSeries }
+}
+
+function parseMaxGlobalSerial(text: string): number {
+  let max = 0
+  const prefixedMatches = text.matchAll(/([A-Z])(\d+)/gi)
+  let foundPrefixed = false
+  for (const m of prefixedMatches) {
+    foundPrefixed = true
+    const letter = m[1].toUpperCase()
+    const num = parseInt(m[2], 10)
+    const seriesIdx = PREFIX_SERIES.findIndex((group) => (group as readonly string[]).includes(letter))
+    const globalVal = seriesIdx >= 0 ? seriesIdx * SERIES_ROW_LIMIT + num : num
+    if (globalVal > max) max = globalVal
+  }
+  if (!foundPrefixed) {
+    const numMatches = text.match(/\d+/g) || []
+    for (const m of numMatches) {
+      const val = parseInt(m, 10)
+      if (val > max) max = val
+    }
+  }
+  return max
+}
+
+// Calculate the highest global serial row across all batches and coupons
 export function getMaxSerialNumber(
   batches: Array<{ startId?: string; endId?: string }>,
   coupons?: Array<{ serialNo?: string }>
@@ -55,30 +96,22 @@ export function getMaxSerialNumber(
   let max = 0
   if (Array.isArray(batches)) {
     for (const b of batches) {
-      const text = `${b.startId || ''} ${b.endId || ''}`
-      const matches = text.match(/\d+/g) || []
-      for (const m of matches) {
-        const val = parseInt(m, 10)
-        if (val > max) max = val
-      }
+      const val = parseMaxGlobalSerial(`${b.startId || ''} ${b.endId || ''}`)
+      if (val > max) max = val
     }
   }
   if (Array.isArray(coupons)) {
     for (const c of coupons) {
       if (c && c.serialNo) {
-        const match = c.serialNo.match(/\d+/)
-        if (match) {
-          const val = parseInt(match[0], 10)
-          if (val > max) max = val
-        }
+        const val = parseMaxGlobalSerial(c.serialNo)
+        if (val > max) max = val
       }
     }
   }
   return max
 }
 
-// Generate a batch of unique coupons with 4 prefixes (A, B, C, D)
-// Each prefix gets 5 digits with leading zeros (A00001..A25000, A00011..A00020, etc.)
+// Generate a batch of unique coupons across 4-prefix series (A-D for first 4 Lakh, E-H after 4 Lakh, etc.)
 export function createCouponBatch(
   count: number,
   existingIds: Set<string> = new Set(),
@@ -90,33 +123,34 @@ export function createCouponBatch(
   const now = new Date().toISOString()
   const total = Math.max(1, count)
 
-  // Distribute equally across 4 prefixes (A, B, C, D)
+  // Distribute equally across 4 prefix slots (0, 1, 2, 3)
   const basePerPrefix = Math.floor(total / 4)
   const remainder = total % 4
+  const slotCounts = [
+    basePerPrefix + (remainder >= 1 ? 1 : 0),
+    basePerPrefix + (remainder >= 2 ? 1 : 0),
+    basePerPrefix + (remainder >= 3 ? 1 : 0),
+    basePerPrefix,
+  ]
 
-  const prefixCounts: Record<CouponPrefix, number> = {
-    A: basePerPrefix + (remainder >= 1 ? 1 : 0),
-    B: basePerPrefix + (remainder >= 2 ? 1 : 0),
-    C: basePerPrefix + (remainder >= 3 ? 1 : 0),
-    D: basePerPrefix,
-  }
-
-  const maxRows = Math.max(...Object.values(prefixCounts))
+  const maxRows = Math.max(...slotCounts)
   const coupons: Coupon[] = []
   const startNum = Math.max(1, startSerial || 1)
 
-  // Generate sequentially across prefixes: A(start), B(start), C(start), D(start)...
+  // Generate sequentially across 4 prefixes per row; switch ABCD -> EFGH after 4 Lakh (100,000 rows)
   for (let offset = 0; offset < maxRows; offset++) {
-    const i = startNum + offset
-    for (const prefix of PREFIXES) {
-      if (offset < prefixCounts[prefix]) {
-        const serialNo = `${prefix}${String(i).padStart(5, '0')}`
+    const globalRow = startNum + offset
+    const { prefixes, rowInSeries } = getSeriesForGlobalRow(globalRow)
+    for (let slot = 0; slot < 4; slot++) {
+      if (offset < slotCounts[slot]) {
+        const prefix = prefixes[slot]
+        const serialNo = `${prefix}${String(rowInSeries).padStart(5, '0')}`
         const regCode = generateUniqueCouponId(existingIds)
 
         coupons.push({
           id: regCode,       // Unique 13-character security registration code (e.g. SAR6LFPG6LO3I)
-          serialNo,          // Formatted serial number (e.g. A00011, B00011..A00020)
-          prefix,            // 'A' | 'B' | 'C' | 'D'
+          serialNo,          // Formatted serial number (e.g. A00001..D100000, then E00001..H100000)
+          prefix,            // 'A'..'D', then 'E'..'H', etc.
           batchId,
           batchName: batchName || `Coupons Batch (${total} pcs)`,
           status: 'Unused',

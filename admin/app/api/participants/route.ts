@@ -23,9 +23,12 @@ export async function GET(request: Request) {
 
       const megaWinnerParticipantIds = new Set<string>()
       const megaWinnerCouponIds = new Set<string>()
+      const megaWinnerPhones = new Set<string>()
 
       const normalWinnerParticipantIds = new Set<string>()
       const normalWinnerCouponIds = new Set<string>()
+
+      const normalizePhone = (ph?: string) => (ph || '').replace(/\D/g, '').slice(-10)
 
       for (const w of winners) {
         const prize = prizeMap.get(w.prizeId)
@@ -39,13 +42,15 @@ export async function GET(request: Request) {
         if (compType === 'Mega') {
           if (w.participantId) megaWinnerParticipantIds.add(w.participantId)
           if (w.couponId) megaWinnerCouponIds.add(w.couponId)
+          const wPhone = normalizePhone(w.phone || w.participantPhone)
+          if (wPhone) megaWinnerPhones.add(wPhone)
         } else {
           if (w.participantId) normalWinnerParticipantIds.add(w.participantId)
           if (w.couponId) normalWinnerCouponIds.add(w.couponId)
         }
       }
 
-      // Map participant IDs to coupon codes
+      // Map participant IDs to coupon codes & Mega winner phone numbers
       const allWinnerParticipantIds = Array.from(
         new Set([...megaWinnerParticipantIds, ...normalWinnerParticipantIds])
       )
@@ -60,17 +65,20 @@ export async function GET(request: Request) {
             if (megaWinnerParticipantIds.has(wp.id)) megaWinnerCouponIds.add(wp.couponId)
             if (normalWinnerParticipantIds.has(wp.id)) normalWinnerCouponIds.add(wp.couponId)
           }
+          if (megaWinnerParticipantIds.has(wp.id)) {
+            const wpPhone = normalizePhone(wp.phone)
+            if (wpPhone) megaWinnerPhones.add(wpPhone)
+          }
         }
       }
 
       // RULES:
       // 1. Mega Draw:
-      //    - Mega winners CANNOT participate again in Mega (cannot win twice in Mega)
-      //    - Normal winners CAN participate in Mega
+      //    - Mega winners' couponId CANNOT win again in Mega
+      //    - Normal winners (even with same phone number) CAN participate in Mega
       // 2. Normal Draw:
-      //    - Mega winners CANNOT participate in Normal
-      //    - Normal winners CANNOT participate again in Normal (cannot win twice in Normal)
-      // Validate STRICTLY by couponId / participantId, NEVER by phone number.
+      //    - Mega winners' couponId AND phone number CANNOT participate in Normal
+      //    - Normal winners' couponId CANNOT win again in Normal (same phone with other coupons CAN)
       let excludePartIds: Set<string>
       let excludeCoupons: Set<string>
 
@@ -98,11 +106,18 @@ export async function GET(request: Request) {
         query.$and = andClauses
       }
 
-      const eligible = await db
+      const rawEligible = await db
         .collection('participants')
         .find(query)
         .sort({ registeredAt: -1, createdAt: -1 })
         .toArray()
+
+      const eligible = competitionType === 'Normal' && megaWinnerPhones.size > 0
+        ? rawEligible.filter((p: any) => {
+            const ph = normalizePhone(p.phone)
+            return !(ph && megaWinnerPhones.has(ph))
+          })
+        : rawEligible
 
       return NextResponse.json({
         ok: true,

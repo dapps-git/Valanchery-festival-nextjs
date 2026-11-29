@@ -127,6 +127,38 @@ router.get(['/validate', '/validate/:id'], couponValidateLimiter, async (req, re
 })
 
 
+const PREFIX_SERIES = [
+  ['A', 'B', 'C', 'D'],
+  ['E', 'F', 'G', 'H'],
+  ['I', 'J', 'K', 'L'],
+  ['M', 'N', 'O', 'P'],
+  ['Q', 'R', 'S', 'T'],
+  ['U', 'V', 'W', 'X'],
+] as const
+const SERIES_ROW_LIMIT = 100000 // 100,000 per prefix × 4 = 400,000 (4 Lakh) coupons per series
+
+function parseMaxGlobalSerial(text: string): number {
+  let max = 0
+  const prefixedMatches = text.matchAll(/([A-Z])(\d+)/gi)
+  let foundPrefixed = false
+  for (const m of prefixedMatches) {
+    foundPrefixed = true
+    const letter = m[1].toUpperCase()
+    const num = parseInt(m[2], 10)
+    const seriesIdx = PREFIX_SERIES.findIndex((group) => (group as readonly string[]).includes(letter))
+    const globalVal = seriesIdx >= 0 ? seriesIdx * SERIES_ROW_LIMIT + num : num
+    if (globalVal > max) max = globalVal
+  }
+  if (!foundPrefixed) {
+    const matches = text.match(/\d+/g) || []
+    for (const m of matches) {
+      const val = parseInt(m, 10)
+      if (val > max) max = val
+    }
+  }
+  return max
+}
+
 // 2. Generate a new batch of unique coupons
 router.post('/generate', requireAdminAuth, async (req, res) => {
   try {
@@ -140,11 +172,8 @@ router.post('/generate', requireAdminAuth, async (req, res) => {
       const existingBatches = await CouponBatch.find({}, { startId: 1, endId: 1 }).lean()
       let maxSerial = 0
       for (const b of existingBatches) {
-        const matches = `${b.startId || ''} ${b.endId || ''}`.match(/\d+/g) || []
-        for (const m of matches) {
-          const val = parseInt(m, 10)
-          if (val > maxSerial) maxSerial = val
-        }
+        const val = parseMaxGlobalSerial(`${b.startId || ''} ${b.endId || ''}`)
+        if (val > maxSerial) maxSerial = val
       }
       startSerial = maxSerial + 1
     }
@@ -153,22 +182,26 @@ router.post('/generate', requireAdminAuth, async (req, res) => {
     const existingCoupons = await Coupon.find({}, { id: 1 }).lean()
     const existingSet = new Set(existingCoupons.map((c) => c.id))
 
-    const PREFIXES = ['A', 'B', 'C', 'D'] as const
     const basePerPrefix = Math.floor(count / 4)
     const remainder = count % 4
-    const prefixCounts: Record<string, number> = {
-      A: basePerPrefix + (remainder >= 1 ? 1 : 0),
-      B: basePerPrefix + (remainder >= 2 ? 1 : 0),
-      C: basePerPrefix + (remainder >= 3 ? 1 : 0),
-      D: basePerPrefix,
-    }
-    const maxRows = Math.max(...Object.values(prefixCounts))
+    const slotCounts = [
+      basePerPrefix + (remainder >= 1 ? 1 : 0),
+      basePerPrefix + (remainder >= 2 ? 1 : 0),
+      basePerPrefix + (remainder >= 3 ? 1 : 0),
+      basePerPrefix,
+    ]
+    const maxRows = Math.max(...slotCounts)
 
     const newCoupons = []
     for (let offset = 0; offset < maxRows; offset++) {
-      const serialNum = startSerial + offset
-      for (const prefix of PREFIXES) {
-        if (offset < prefixCounts[prefix]) {
+      const globalRow = startSerial + offset
+      const seriesIndex = Math.min(Math.floor((globalRow - 1) / SERIES_ROW_LIMIT), PREFIX_SERIES.length - 1)
+      const rowInSeries = ((globalRow - 1) % SERIES_ROW_LIMIT) + 1
+      const prefixes = PREFIX_SERIES[seriesIndex]
+
+      for (let slot = 0; slot < 4; slot++) {
+        if (offset < slotCounts[slot]) {
+          const prefix = prefixes[slot]
           let id = generateRandom13Char()
           while (existingSet.has(id)) {
             id = generateRandom13Char()
@@ -176,7 +209,7 @@ router.post('/generate', requireAdminAuth, async (req, res) => {
           existingSet.add(id)
           newCoupons.push({
             id,
-            serialNo: `${prefix}${String(serialNum).padStart(5, '0')}`,
+            serialNo: `${prefix}${String(rowInSeries).padStart(5, '0')}`,
             batchId,
             batchName: name,
             status: 'Unused' as const,

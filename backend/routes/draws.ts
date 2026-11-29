@@ -90,9 +90,13 @@ router.post('/confirm-winner', requireAdminAuth, async (req, res) => {
     }
 
     // 2. BACKEND ELIGIBILITY VALIDATION - Exact Matrix Rule from Database
-    // Validated strictly by couponId, NEVER by phone number (same phone number can participate with different coupons)
+    // - Same phone number CAN participate in Mega (including Normal winners)
+    // - No coupon can win twice in Mega or twice in Normal
+    // - Mega winner's phone number CANNOT participate in Normal Competition
     const participantDoc = await Participant.findOne({ id: participantId })
     const actualCoupon = (participantDoc?.couponId || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase()
+    const normalizePhone = (ph?: string) => (ph || '').replace(/\D/g, '').slice(-10)
+    const actualPhone = normalizePhone(participantDoc?.phone)
 
     // Check conditions for this specific coupon
     const checkConditions: any[] = [{ participantId }]
@@ -116,9 +120,20 @@ router.post('/confirm-winner', requireAdminAuth, async (req, res) => {
       }
       // Participant coupon that has won Normal IS ELIGIBLE for Mega (hasWonNormal is OK)
     } else if (competitionType === 'Normal') {
-      // MEGA WINNER cannot participate in Normal
+      // MEGA WINNER cannot participate in Normal (neither same coupon nor same phone number)
       if (hasWonMega) {
         return res.status(400).json({ ok: false, error: 'This coupon has already won Mega Competition and cannot participate in Normal Competition.' })
+      }
+      if (actualPhone) {
+        const megaWinners = await Winner.find({ competitionType: 'Mega', status: 'Confirmed' }).select('participantId').lean()
+        const megaPartIds = megaWinners.map((w: any) => w.participantId).filter(Boolean)
+        if (megaPartIds.length > 0) {
+          const megaPartDocs = await Participant.find({ id: { $in: megaPartIds } }).select('phone').lean()
+          const hasMegaPhone = megaPartDocs.some((p: any) => normalizePhone(p.phone) === actualPhone)
+          if (hasMegaPhone) {
+            return res.status(400).json({ ok: false, error: 'This mobile number has already won Mega Competition and cannot participate in Normal Competition.' })
+          }
+        }
       }
       // NORMAL WINNER cannot win Normal again with the same coupon
       if (hasWonNormal) {
