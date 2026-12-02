@@ -294,8 +294,8 @@ router.get('/', requireAdminAuth, async (req, res) => {
   try {
     const batchId = req.query.batchId as string
 
-    // ── Batch-specific fetch (for Excel export) ──
-    if (batchId) {
+    // ── Batch-specific fetch (for Excel export when no page param is given) ──
+    if (batchId && !req.query.page) {
       const limit = Math.min(Math.max(1, Number(req.query.limit) || 50000), 100000)
       const batchCoupons = await Coupon.find({ batchId }).limit(limit).lean()
       return res.json({ ok: true, coupons: batchCoupons })
@@ -309,6 +309,7 @@ router.get('/', requireAdminAuth, async (req, res) => {
 
     // Build filter
     const filter: Record<string, any> = {}
+    if (batchId)             filter.batchId = batchId
     if (status === 'Used')   filter.status = 'Used'
     if (status === 'Unused') filter.status = 'Unused'
     if (search) {

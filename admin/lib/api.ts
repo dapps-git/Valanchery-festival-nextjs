@@ -273,7 +273,7 @@ export const api = {
     return { ok: false, coupons: [] }
   },
 
-  async getDirectoryCoupons(queryParams: URLSearchParams): Promise<{ ok: boolean; coupons: Coupon[]; filteredCount?: number; totalCoupons?: number }> {
+  async getDirectoryCoupons(queryParams: URLSearchParams): Promise<{ ok: boolean; coupons: Coupon[]; batches?: CouponBatch[]; filteredCount?: number; totalCoupons?: number }> {
     try {
       const res = await fetchWithTimeout(`${API_BASE}/coupons?${queryParams.toString()}`, {}, 15000)
       if (res.ok) {
