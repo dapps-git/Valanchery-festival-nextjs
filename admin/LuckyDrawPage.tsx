@@ -29,19 +29,6 @@ import {
   User,
 } from 'lucide-react'
 
-// Helper to create an SVG arc path for a pie slice
-function getSlicePath(cx: number, cy: number, r: number, startAngleDeg: number, endAngleDeg: number) {
-  const startRad = ((startAngleDeg - 90) * Math.PI) / 180
-  const endRad = ((endAngleDeg - 90) * Math.PI) / 180
-
-  const x1 = cx + r * Math.cos(startRad)
-  const y1 = cy + r * Math.sin(startRad)
-  const x2 = cx + r * Math.cos(endRad)
-  const y2 = cy + r * Math.sin(endRad)
-
-  return `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 0 1 ${x2} ${y2} Z`
-}
-
 type Phase = 'ready' | 'spinning' | 'verifying' | 'reveal' | 'done'
 
 export function LuckyDrawPage() {
@@ -88,58 +75,8 @@ export function LuckyDrawPage() {
   const [uploadSuccess, setUploadSuccess] = useState('')
   const [uploadError, setUploadError] = useState('')
 
-  // Real festival coupon seed list (from actual 3000 printed database coupons)
-  const REAL_COUPON_SEEDS = [
-    'B774097RXFA81',
-    '438539ZRRJ09P',
-    '763M6F371M9PR',
-    '4H0411M71ZLX4',
-    '8B0M32Q3J27W0',
-    '1H1Y9BH41M204',
-  ]
-
-  // Circular Wheel State
-  const [wheelRotation, setWheelRotation] = useState(0)
-  const [wheelSlices, setWheelSlices] = useState<string[]>(REAL_COUPON_SEEDS)
+  // Draw Animation State
   const [isSpinningWheel, setIsSpinningWheel] = useState(false)
-
-  // Update wheel slices with real coupons from eligible participants or database coupons
-  useEffect(() => {
-    // 1. If eligible participants exist, use their real coupon IDs
-    if (eligiblePool.length > 0) {
-      const sample = eligiblePool.slice(0, 6).map((p) => (p.couponId || p.id).toUpperCase())
-      const filled = [...sample]
-      let idx = 0
-      while (filled.length < 6) {
-        filled.push(REAL_COUPON_SEEDS[idx % REAL_COUPON_SEEDS.length])
-        idx++
-      }
-      setWheelSlices(filled)
-      return
-    }
-
-    // 2. If coupons are loaded in data, use real coupon codes
-    if (Array.isArray(data.coupons) && data.coupons.length >= 6) {
-      const sample = data.coupons.slice(0, 6).map((c) => String(c.id || c.serialNo).toUpperCase())
-      setWheelSlices(sample)
-      return
-    }
-
-    // 3. Otherwise fetch real batch coupons from API directory
-    api.getDirectoryCoupons(new URLSearchParams({ limit: '12' }))
-      .then((res) => {
-        if (res && res.ok && Array.isArray(res.coupons) && res.coupons.length > 0) {
-          const codes = res.coupons.slice(0, 6).map((c) => String(c.id || c.serialNo).toUpperCase())
-          let idx = 0
-          while (codes.length < 6) {
-            codes.push(REAL_COUPON_SEEDS[idx % REAL_COUPON_SEEDS.length])
-            idx++
-          }
-          setWheelSlices(codes)
-        }
-      })
-      .catch(() => { })
-  }, [eligiblePool, data.coupons])
 
   // Set of prize IDs that have already been awarded or confirmed in winners
   const wonPrizeIds = useMemo(() => {
@@ -359,7 +296,8 @@ export function LuckyDrawPage() {
     return eligiblePool[Math.floor(Math.random() * eligiblePool.length)]
   }
 
-  // START SPIN (Preview result only - NOT SAVED TO DATABASE)
+  // START DRAW (Preview result only - NOT SAVED TO DATABASE)
+  // Mega Competition takes 15 seconds; Normal Competition takes 4.2 seconds
   const startDraw = () => {
     if (!eligiblePool.length || phase === 'spinning' || phase === 'verifying' || isSpinningWheel) return
     if (competitionGifts.length === 0) {
@@ -369,49 +307,29 @@ export function LuckyDrawPage() {
     const chosen = pickRandomEligible()
     if (!chosen) return
 
-    const winningCoupon = (chosen.couponId || chosen.id).toUpperCase()
+    timers.current.forEach((id) => window.clearTimeout(id))
+    timers.current = []
 
-    // Pick target slice index (0 to 5)
-    const targetSlice = Math.floor(Math.random() * 6)
-
-    // Fill 6 slices with the winning coupon placed at targetSlice
-    const otherParticipants = eligiblePool.filter((p) => p.id !== chosen.id)
-    const newSlices: string[] = []
-    let otherIdx = 0
-    for (let i = 0; i < 6; i++) {
-      if (i === targetSlice) {
-        newSlices.push(winningCoupon)
-      } else {
-        const other = otherParticipants[otherIdx % Math.max(1, otherParticipants.length)]
-        newSlices.push(other ? (other.couponId || other.id).toUpperCase() : REAL_COUPON_SEEDS[i % REAL_COUPON_SEEDS.length])
-        otherIdx++
-      }
-    }
-    setWheelSlices(newSlices)
-
-    // Calculate clockwise rotation to land targetSlice under the top pointer
-    // Slice 0 center is at 0° (top). Slice i center is at (i * 60)° clockwise.
-    const fullSpins = 6 + Math.floor(Math.random() * 3) // 6 to 8 full spins
-    const targetModulo = (360 - ((targetSlice * 60) % 360)) % 360
-    const currentModulo = ((wheelRotation % 360) + 360) % 360
-    let delta = (targetModulo - currentModulo + 360) % 360
-    if (delta === 0) delta = 360
-    const finalRotation = wheelRotation + fullSpins * 360 + delta
+    const drawDurationMs = competitionType === 'Mega' ? 15000 : 4200
+    const startedAt = Date.now()
 
     setPreviewWinner(chosen)
-    setDisplay(chosen)
+    setDisplay(eligiblePool[0] || chosen)
     setPhase('spinning')
     setIsSpinningWheel(true)
     setProgress(0)
     setShowConfirmModal(false)
     setConfirmError('')
 
-    // Set wheel rotation to trigger smooth CSS animation
-    setWheelRotation(finalRotation)
+    let tickIndex = 0
+    const stepCycle = () => {
+      const elapsed = Date.now() - startedAt
+      const ratio = Math.min(1, elapsed / drawDurationMs)
+      setProgress(Math.round(ratio * 100))
 
-    // 4.2 seconds spin duration
-    timers.current.push(
-      window.setTimeout(() => {
+      if (elapsed >= drawDurationMs) {
+        setDisplay(chosen)
+        setProgress(100)
         setIsSpinningWheel(false)
         setPhase('verifying')
         timers.current.push(
@@ -427,8 +345,18 @@ export function LuckyDrawPage() {
             )
           }, 600)
         )
-      }, 4200)
-    )
+        return
+      }
+
+      tickIndex = (tickIndex + 1) % eligiblePool.length
+      setDisplay(eligiblePool[tickIndex])
+
+      // Smoothly slow down cycling near the end
+      const nextDelay = Math.round(65 + Math.pow(ratio, 2.2) * 320)
+      timers.current.push(window.setTimeout(stepCycle, nextDelay))
+    }
+
+    timers.current.push(window.setTimeout(stepCycle, 65))
   }
 
   // CANCEL / RESTART DRAW: Clears temporary result without writing anything to DB
@@ -546,29 +474,59 @@ export function LuckyDrawPage() {
   }
 
   return (
-    <div className="relative w-full max-w-5xl mx-auto p-4 sm:p-5 font-sans font-normal text-[#292524] space-y-8 sm:space-y-12 pt-6 sm:pt-10">
+    <div
+      className="relative w-full max-w-5xl mx-auto p-5 sm:p-8 font-sans font-normal text-[#292524] space-y-8 sm:space-y-10 rounded-[24px] overflow-hidden"
+      style={{
+        background: 'radial-gradient(circle at 50% 42%, #FFFDF9 0%, #FBF3E6 58%, #F5E8D3 100%)',
+      }}
+    >
+      {/* Subtle Golden Ambient Wave */}
+      <svg
+        viewBox="0 0 1200 220"
+        preserveAspectRatio="none"
+        className="pointer-events-none absolute bottom-0 left-0 w-full h-36 sm:h-44 opacity-55"
+      >
+        <path
+          d="M0,140 C280,210 520,70 840,140 C1020,180 1120,120 1200,100 L1200,220 L0,220 Z"
+          fill="url(#stageWaveGrad)"
+        />
+        <path
+          d="M0,140 C280,210 520,70 840,140 C1020,180 1120,120 1200,100"
+          fill="none"
+          stroke="#E5C78E"
+          strokeWidth="2"
+        />
+        <defs>
+          <linearGradient id="stageWaveGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#F4E4C8" stopOpacity="0.4" />
+            <stop offset="50%" stopColor="#FFF8EC" stopOpacity="0.7" />
+            <stop offset="100%" stopColor="#F0DCBA" stopOpacity="0.4" />
+          </linearGradient>
+        </defs>
+      </svg>
+
       <Confetti active={phase === 'reveal' || phase === 'done'} />
       {flash && <div className="pointer-events-none absolute inset-0 z-20 bg-white animate-[flash_0.6s_ease]" />}
       {toast && <Toast message={toast} onDone={() => setToast('')} />}
 
       {/* ─────────────────────────────────────────────────────────────
-          1. TOP CONTROLS BAR (Matches Exact Layout in Screenshot)
+          1. TOP CONTROLS BAR
       ─────────────────────────────────────────────────────────────── */}
-      <div className="w-full flex flex-wrap items-center justify-between gap-3">
+      <div className="relative z-10 w-full flex flex-wrap items-center justify-between gap-3">
         {/* Left: Competition Switchers */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           <button
             type="button"
             onClick={() => {
               if (phase === 'spinning' || phase === 'verifying') return
               setCompetitionType('Mega')
             }}
-            className={`py-2 px-5 text-xs font-bold tracking-wider uppercase transition flex items-center gap-2 cursor-pointer rounded-[2px] ${competitionType === 'Mega'
-                ? 'bg-[#a25912] text-white'
-                : 'bg-white border border-[#dedede] text-stone-700 hover:bg-stone-50'
+            className={`py-2.5 px-5 text-xs font-bold tracking-wider uppercase transition flex items-center gap-2 cursor-pointer rounded-[8px] shadow-[0_4px_14px_rgba(140,90,30,0.12)] ${competitionType === 'Mega'
+                ? 'bg-gradient-to-b from-[#B96E21] to-[#8C490A] text-white'
+                : 'bg-white border border-[#E8DEC8] text-[#2C1A0E] hover:bg-[#FFFBF4]'
               }`}
           >
-            <Trophy size={14} className={competitionType === 'Mega' ? 'text-amber-200' : 'text-stone-500'} />
+            <Trophy size={14} className={competitionType === 'Mega' ? 'text-amber-200' : 'text-[#9A7B4F]'} />
             <span>MEGA COMPETITION</span>
           </button>
 
@@ -578,12 +536,12 @@ export function LuckyDrawPage() {
               if (phase === 'spinning' || phase === 'verifying') return
               setCompetitionType('Normal')
             }}
-            className={`py-2 px-5 text-xs font-bold tracking-wider uppercase transition flex items-center gap-2 cursor-pointer rounded-[2px] ${competitionType === 'Normal'
-                ? 'bg-[#a25912] text-white'
-                : 'bg-white border border-[#dedede] text-stone-700 hover:bg-stone-50'
+            className={`py-2.5 px-5 text-xs font-bold tracking-wider uppercase transition flex items-center gap-2 cursor-pointer rounded-[8px] shadow-[0_4px_14px_rgba(140,90,30,0.12)] ${competitionType === 'Normal'
+                ? 'bg-gradient-to-b from-[#B96E21] to-[#8C490A] text-white'
+                : 'bg-white border border-[#E8DEC8] text-[#2C1A0E] hover:bg-[#FFFBF4]'
               }`}
           >
-            <Gift size={14} className={competitionType === 'Normal' ? 'text-amber-200' : 'text-stone-500'} />
+            <Gift size={14} className={competitionType === 'Normal' ? 'text-amber-200' : 'text-[#9A7B4F]'} />
             <span>NORMAL COMPETITION</span>
           </button>
         </div>
@@ -592,7 +550,7 @@ export function LuckyDrawPage() {
         <div className="flex items-center gap-2.5">
           <button
             onClick={() => setShowPrizeSelector(true)}
-            className="inline-flex items-center gap-2 border border-[#dedede] bg-white hover:bg-stone-50 py-2 px-4 text-xs font-bold text-stone-800 rounded-[2px] transition cursor-pointer"
+            className="inline-flex items-center gap-2 border border-[#E8DEC8] bg-white hover:bg-[#FFFBF4] py-2.5 px-4 text-xs font-bold text-[#2C1A0E] rounded-[8px] shadow-[0_4px_14px_rgba(140,90,30,0.1)] transition cursor-pointer"
           >
             <Gift size={14} className="text-[#a25912]" />
             <span className="max-w-[140px] truncate">
@@ -603,22 +561,22 @@ export function LuckyDrawPage() {
 
           <button
             onClick={() => setShowAddPrizeModal(true)}
-            className="inline-flex items-center gap-1 border border-[#dedede] bg-white hover:bg-stone-50 py-2 px-4 text-xs font-bold text-stone-800 rounded-[2px] transition cursor-pointer"
+            className="inline-flex items-center gap-1 border border-[#E8DEC8] bg-white hover:bg-[#FFFBF4] py-2.5 px-4 text-xs font-bold text-[#2C1A0E] rounded-[8px] shadow-[0_4px_14px_rgba(140,90,30,0.1)] transition cursor-pointer"
             title={`Add a new ${competitionType} gift with photo`}
           >
             <Plus size={14} />
             <span>New</span>
           </button>
 
-          <div className="flex items-center gap-2 text-xs text-stone-800 px-4 py-2 rounded-[2px] bg-white border border-[#dedede] font-bold">
-            <Users size={14} className="text-stone-600" />
+          <div className="flex items-center gap-2 text-xs text-[#2C1A0E] px-4 py-2.5 rounded-[8px] bg-white border border-[#E8DEC8] font-bold shadow-[0_4px_14px_rgba(140,90,30,0.1)]">
+            <Users size={14} className="text-[#9A7B4F]" />
             {isLoadingPool ? (
               <span className="flex items-center gap-1 text-[11px] text-stone-400 font-normal">
                 <Loader2 size={12} className="animate-spin" /> Loading...
               </span>
             ) : (
               <span>
-                <strong className="text-stone-900 font-bold">{eligiblePool.length}</strong> eligible
+                <strong className="text-[#2C1A0E] font-bold">{eligiblePool.length}</strong> eligible
               </span>
             )}
           </div>
@@ -626,124 +584,147 @@ export function LuckyDrawPage() {
       </div>
 
       {/* ─────────────────────────────────────────────────────────────
-          2. SPINNER (ENLARGED CIRCLE & LARGER INNER IMAGE CIRCLE)
+          2. LUXURY SQUARE DRAW BOX (Participant Name Only — No Coupon ID)
       ─────────────────────────────────────────────────────────────── */}
-      <div className="relative flex flex-col items-center justify-center my-6 sm:my-10 w-full">
-        {/* Top Fixed Teardrop Pointer */}
-        <div className="absolute -top-4 sm:-top-5 left-1/2 -translate-x-1/2 z-30 pointer-events-none">
-          <svg width="34" height="44" viewBox="0 0 28 38" fill="none" className="drop-shadow-md">
-            <path
-              d="M14 36 C13 32 3 19 3 14 A11 11 0 1 1 25 14 C25 19 15 32 14 36 Z"
-              fill="#3D2314"
-              stroke="#D4AF67"
-              strokeWidth="1.5"
-            />
-            <circle cx="14" cy="14" r="4" fill="#E8D4B0" />
-          </svg>
-        </div>
-
-        {/* Rotating Wheel Container (Enlarged Size) */}
+      <div className="relative z-10 flex flex-col items-center justify-center my-4 sm:my-6 w-full">
         <div
-          className="relative w-[340px] h-[340px] sm:w-[440px] sm:h-[440px] md:w-[480px] md:h-[480px] rounded-full overflow-hidden"
+          className={`relative w-full max-w-[440px] sm:max-w-[480px] min-h-[370px] sm:min-h-[410px] rounded-[24px] border-2 flex flex-col items-center justify-between px-6 py-7 sm:px-9 sm:py-8 text-center transition-all duration-300 overflow-hidden ${
+            phase === 'reveal' || phase === 'done'
+              ? 'border-[#C99B49] ring-4 ring-[#F5E4BE]'
+              : 'border-[#E0C38E]'
+          }`}
           style={{
+            background: 'radial-gradient(circle at 50% 34%, #FFFFFF 0%, #FFFDF8 58%, #FAF0DF 100%)',
             boxShadow:
-              '0 18px 48px -10px rgba(160, 115, 55, 0.35), 0 0 0 10px #FAF5ED, 0 0 0 12px #DFCBB0',
+              '0 22px 55px -12px rgba(176, 128, 58, 0.34), 0 0 0 6px rgba(255, 253, 248, 0.92), 0 0 0 8px rgba(223, 193, 138, 0.5)',
           }}
         >
-          <svg
-            viewBox="0 0 400 400"
-            className="w-full h-full"
-            style={{
-              transform: `rotate(${wheelRotation}deg)`,
-              transition: isSpinningWheel
-                ? 'transform 4.2s cubic-bezier(0.12, 0.88, 0.25, 1)'
-                : 'none',
-            }}
-          >
-            <defs>
-              {/* Metallic Gold Ring Gradient */}
-              <linearGradient id="goldRing" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#D4AF67" />
-                <stop offset="35%" stopColor="#F9E4B7" />
-                <stop offset="70%" stopColor="#B68940" />
-                <stop offset="100%" stopColor="#8F6423" />
-              </linearGradient>
-            </defs>
-
-            {/* 6 Wheel Slices */}
-            {Array.from({ length: 6 }, (_, i) => {
-              const startAngle = i * 60 - 30
-              const endAngle = i * 60 + 30
-              const path = getSlicePath(200, 200, 192, startAngle, endAngle)
-              const sliceColor = i % 2 === 0 ? '#F2E4D2' : '#FAF3E8'
-              const couponCode = wheelSlices[i] || REAL_COUPON_SEEDS[i % REAL_COUPON_SEEDS.length]
-
-              return (
-                <g key={i}>
-                  <path d={path} fill={sliceColor} stroke="#E2D4BE" strokeWidth="1.5" />
-                  {/* Real Coupon Code Text */}
-                  <g transform={`rotate(${i * 60}, 200, 200)`}>
-                    <text
-                      x="200"
-                      y="46"
-                      textAnchor="middle"
-                      fill="#3D2314"
-                      fontSize="11.5"
-                      fontWeight="700"
-                      fontFamily="monospace"
-                      letterSpacing="0.05em"
-                    >
-                      {couponCode}
-                    </text>
-                  </g>
-                </g>
-              )
-            })}
-
-            {/* Outer Golden Rim */}
-            <circle
-              cx="200"
-              cy="200"
-              r="193"
-              fill="none"
-              stroke="url(#goldRing)"
-              strokeWidth="14"
-            />
+          {/* Decorative Gold Confetti Accents */}
+          <svg viewBox="0 0 400 180" className="pointer-events-none absolute top-3 left-0 w-full h-36 opacity-80">
+            <rect x="64" y="34" width="10" height="5" rx="1" transform="rotate(-28 64 34)" fill="#D9A84E" />
+            <rect x="332" y="42" width="12" height="6" rx="1" transform="rotate(32 332 42)" fill="#D9A84E" />
+            <rect x="36" y="95" width="8" height="4" rx="1" transform="rotate(20 36 95)" fill="#E6C378" />
+            <rect x="355" y="102" width="10" height="5" rx="1" transform="rotate(-35 355 102)" fill="#D9A84E" />
+            <circle cx="96" cy="22" r="2.5" fill="#E6C378" />
+            <circle cx="308" cy="24" r="2" fill="#D9A84E" />
+            <circle cx="52" cy="130" r="2" fill="#D9A84E" />
+            <circle cx="344" cy="140" r="2.5" fill="#E6C378" />
           </svg>
-        </div>
 
-        {/* Center Fixed Hub (Further Enlarged Inner Circle with Grand Prize Showcase) */}
-        <div className="absolute z-20 w-[195px] h-[195px] sm:w-[250px] sm:h-[250px] md:w-[275px] md:h-[275px] rounded-full bg-[#FFFDF9] border-2 border-[#DFCBB0] shadow-md flex items-center justify-center p-3 sm:p-4 text-center pointer-events-none">
-          {activePrize.image && activePrize.image !== '/kvves-logo-round.png' ? (
-            <img
-              src={activePrize.image}
-              alt={activePrize.name}
-              className="max-w-[155px] max-h-[115px] sm:max-w-[195px] sm:max-h-[145px] md:max-w-[220px] md:max-h-[160px] w-auto h-auto object-contain drop-shadow-sm transition-transform"
-            />
-          ) : (
-            <div className="w-18 h-18 sm:w-24 sm:h-24 rounded-full bg-[#FAF1E3] flex items-center justify-center text-[#9E6F28]">
-              {competitionType === 'Mega' ? <Trophy size={42} /> : <Gift size={42} />}
+          {/* Top: Gift / Trophy Showcase with Soft Pedestal Glow */}
+          <div className="relative z-10 flex flex-col items-center justify-center pt-1 pb-2">
+            {activePrize.image && activePrize.image !== '/kvves-logo-round.png' ? (
+              <img
+                src={activePrize.image}
+                alt={activePrize.name}
+                className="max-w-[180px] max-h-[125px] sm:max-w-[220px] sm:max-h-[145px] w-auto h-auto object-contain drop-shadow-[0_12px_16px_rgba(61,35,20,0.18)]"
+              />
+            ) : (
+              <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-[16px] bg-[#FAF1E3] border border-[#EAD7B7] flex items-center justify-center text-[#9E6F28] shadow-inner">
+                {competitionType === 'Mega' ? <Trophy size={46} /> : <Gift size={46} />}
+              </div>
+            )}
+          </div>
+
+          {/* Middle: Gold Ribbon Banner */}
+          <div className="relative z-10 my-2 flex items-center justify-center w-full">
+            <div className="relative inline-flex items-center justify-center">
+              <div
+                className="px-8 sm:px-10 py-1.5 text-[11px] sm:text-xs font-bold uppercase tracking-[0.22em] text-white shadow-sm"
+                style={{
+                  background: 'linear-gradient(90deg, #C7923E 0%, #DFB365 50%, #C7923E 100%)',
+                  clipPath: 'polygon(0 0, 100% 0, 95% 50%, 100% 100%, 0 100%, 5% 50%)',
+                }}
+              >
+                {phase === 'spinning'
+                  ? 'SELECTING WINNER...'
+                  : phase === 'verifying'
+                    ? 'FINALIZING...'
+                    : phase === 'reveal' || phase === 'done'
+                      ? `${competitionType.toUpperCase()} WINNER`
+                      : `${competitionType.toUpperCase()} LUCKY DRAW`}
+              </div>
             </div>
-          )}
+          </div>
+
+          {/* Center: Participant Name Flanked by Golden Laurel Wreaths (No Coupon ID) */}
+          <div className="relative z-10 w-full flex items-center justify-center gap-3 sm:gap-4 py-2 px-1">
+            {/* Left Laurel */}
+            <svg viewBox="0 0 36 72" className="w-7 h-14 sm:w-8 sm:h-16 shrink-0 text-[#D4A44C]" fill="currentColor">
+              <path d="M26 64 C14 54, 10 34, 20 10" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+              <ellipse cx="14" cy="18" rx="4.5" ry="2.4" transform="rotate(-35 14 18)" />
+              <ellipse cx="11" cy="28" rx="4.8" ry="2.5" transform="rotate(-25 11 28)" />
+              <ellipse cx="11" cy="39" rx="4.8" ry="2.5" transform="rotate(-10 11 39)" />
+              <ellipse cx="14" cy="50" rx="4.5" ry="2.4" transform="rotate(15 14 50)" />
+              <ellipse cx="22" cy="14" rx="4" ry="2.2" transform="rotate(25 22 14)" />
+              <ellipse cx="19" cy="24" rx="4.2" ry="2.2" transform="rotate(30 19 24)" />
+              <ellipse cx="19" cy="35" rx="4.2" ry="2.2" transform="rotate(35 19 35)" />
+              <ellipse cx="22" cy="46" rx="4" ry="2.2" transform="rotate(45 22 46)" />
+            </svg>
+
+            <p className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#3D2314] truncate max-w-[260px] sm:max-w-[310px]">
+              {phase === 'ready'
+                ? 'Ready to Draw'
+                : display?.name || previewWinner?.name || 'Drawing...'}
+            </p>
+
+            {/* Right Laurel */}
+            <svg viewBox="0 0 36 72" className="w-7 h-14 sm:w-8 sm:h-16 shrink-0 text-[#D4A44C] -scale-x-100" fill="currentColor">
+              <path d="M26 64 C14 54, 10 34, 20 10" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+              <ellipse cx="14" cy="18" rx="4.5" ry="2.4" transform="rotate(-35 14 18)" />
+              <ellipse cx="11" cy="28" rx="4.8" ry="2.5" transform="rotate(-25 11 28)" />
+              <ellipse cx="11" cy="39" rx="4.8" ry="2.5" transform="rotate(-10 11 39)" />
+              <ellipse cx="14" cy="50" rx="4.5" ry="2.4" transform="rotate(15 14 50)" />
+              <ellipse cx="22" cy="14" rx="4" ry="2.2" transform="rotate(25 22 14)" />
+              <ellipse cx="19" cy="24" rx="4.2" ry="2.2" transform="rotate(30 19 24)" />
+              <ellipse cx="19" cy="35" rx="4.2" ry="2.2" transform="rotate(35 19 35)" />
+              <ellipse cx="22" cy="46" rx="4" ry="2.2" transform="rotate(45 22 46)" />
+            </svg>
+          </div>
+
+          {/* Bottom: Eligible Count or Spin Progress */}
+          <div className="relative z-10 w-full pt-1">
+            {isSpinningWheel || phase === 'verifying' ? (
+              <div className="w-full max-w-[260px] mx-auto space-y-1.5">
+                <div className="w-full h-2 bg-[#EFE2CE] rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-[#C7923E] to-[#9B5512] transition-all duration-150 rounded-full"
+                    style={{ width: `${progress}%` }}
+                  />
+                </div>
+                <p className="text-[11px] text-[#7D6646] font-semibold">
+                  {progress}%
+                </p>
+              </div>
+            ) : (
+              <p className="text-xs text-[#7D6E5D] font-medium">
+                {eligiblePool.length > 0
+                  ? `${eligiblePool.length.toLocaleString()} eligible participants`
+                  : isLoadingPool
+                    ? 'Loading participants...'
+                    : 'No eligible participants'}
+              </p>
+            )}
+          </div>
         </div>
       </div>
 
       {/* ─────────────────────────────────────────────────────────────
-          3. BOTTOM BUTTON (Positioned Lower with Comfortable Spacing)
+          3. BOTTOM CTA BUTTON
       ─────────────────────────────────────────────────────────────── */}
-      <div className="flex flex-col items-center justify-center w-full pt-4 sm:pt-8">
+      <div className="relative z-10 flex flex-col items-center justify-center w-full pb-2">
         {phase === 'reveal' || phase === 'done' ? (
           <div className="flex items-center gap-3 w-full max-w-md">
             <button
               onClick={() => setShowConfirmModal(true)}
-              className="flex-1 bg-[#a25912] hover:bg-[#8d4c11] text-white py-3 px-8 text-sm font-bold uppercase tracking-wider rounded-[2px] transition cursor-pointer flex items-center justify-center gap-2 shadow-sm"
+              className="flex-1 bg-gradient-to-b from-[#BC6F22] to-[#8C4809] hover:from-[#C7792A] hover:to-[#9A510D] text-white py-3.5 px-8 text-sm font-bold uppercase tracking-wider rounded-[10px] transition cursor-pointer flex items-center justify-center gap-2 shadow-[0_10px_24px_-6px_rgba(140,72,9,0.45)]"
             >
               <Check size={18} className="text-white" />
               <span>CONFIRM WINNER →</span>
             </button>
             <button
               onClick={resetSpin}
-              className="border border-[#dedede] bg-white hover:bg-stone-50 text-stone-700 px-6 py-3 rounded-[2px] text-xs font-semibold cursor-pointer transition flex items-center gap-1.5 shadow-2xs"
+              className="border border-[#E8DEC8] bg-white hover:bg-[#FFFBF4] text-[#2C1A0E] px-6 py-3.5 rounded-[10px] text-xs font-semibold cursor-pointer transition flex items-center gap-1.5 shadow-[0_4px_14px_rgba(140,90,30,0.1)]"
               title="Cancel & Restart Draw"
             >
               <RotateCcw size={15} />
@@ -754,14 +735,14 @@ export function LuckyDrawPage() {
           <button
             onClick={startDraw}
             disabled={eligiblePool.length === 0 || isLoadingPool || competitionGifts.length === 0 || isSpinningWheel}
-            className="bg-[#a25912] hover:bg-[#8d4c11] text-white py-3 px-10 rounded-[2px] shadow-sm transition duration-200 cursor-pointer flex items-center justify-center gap-3 font-bold text-sm tracking-wide active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed mx-auto w-full max-w-xs"
+            className="bg-gradient-to-b from-[#BC6F22] to-[#8C4809] hover:from-[#C7792A] hover:to-[#9A510D] text-white py-3.5 px-10 rounded-[10px] shadow-[0_10px_24px_-6px_rgba(140,72,9,0.45)] transition duration-200 cursor-pointer flex items-center justify-center gap-3 font-bold text-sm tracking-wide active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed mx-auto w-full max-w-xs"
           >
             <RotateCw size={17} className={isSpinningWheel ? 'animate-spin' : ''} />
             <span>
               {competitionGifts.length === 0
                 ? `All ${competitionType} Gifts Awarded`
                 : isSpinningWheel
-                  ? `Spinning ${competitionType} Wheel...`
+                  ? `Drawing ${competitionType} Winner...`
                   : `Start ${competitionType} Spin →`}
             </span>
           </button>

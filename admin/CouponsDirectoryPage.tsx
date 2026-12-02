@@ -26,11 +26,13 @@ export function CouponsDirectoryPage() {
 
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<'all' | 'Unused' | 'Used'>('all')
+  const [batchFilter, setBatchFilter] = useState<string>('all')
   const [dateFilter, setDateFilter] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [isLoadingServer, setIsLoadingServer] = useState(false)
   const [serverCoupons, setServerCoupons] = useState<any[]>([])
+  const [serverBatches, setServerBatches] = useState<any[]>([])
   const [serverTotal, setServerTotal] = useState<number>(-1)     // -1 = not yet loaded
   const [serverFiltered, setServerFiltered] = useState<number>(-1) // filtered count for pagination
 
@@ -51,9 +53,15 @@ export function CouponsDirectoryPage() {
           search: searchQuery.trim(),
           status: statusFilter,
         })
+        if (batchFilter !== 'all') {
+          queryParams.set('batchId', batchFilter)
+        }
         const d = await api.getDirectoryCoupons(queryParams)
         if (isMounted && d.ok && Array.isArray(d.coupons)) {
           setServerCoupons(d.coupons)
+          if (Array.isArray(d.batches) && d.batches.length > 0) {
+            setServerBatches(d.batches)
+          }
           setServerTotal(d.totalCoupons ?? -1)
           setServerFiltered(d.filteredCount ?? d.totalCoupons ?? 0)
           setIsLoadingServer(false)
@@ -70,7 +78,7 @@ export function CouponsDirectoryPage() {
       isMounted = false
       clearTimeout(timer)
     }
-  }, [currentPage, searchQuery, statusFilter])
+  }, [currentPage, searchQuery, statusFilter, batchFilter])
 
   // Map participant details
   const participantMap = useMemo(() => {
@@ -97,13 +105,15 @@ export function CouponsDirectoryPage() {
       ? serverFiltered
       : (statusFilter === 'Used' ? usedCount : statusFilter === 'Unused' ? activeCount : totalCount)
 
+  const availableBatches = serverBatches.length > 0 ? serverBatches : (data.batches || [])
+
   const batchMap = useMemo(() => {
     const map = new Map<string, string>()
-    ;(data.batches || []).forEach((b) => {
+    availableBatches.forEach((b) => {
       if (b && b.id) map.set(b.id, b.name || b.batchName || b.id)
     })
     return map
-  }, [data.batches])
+  }, [availableBatches])
 
   const displayCoupons = useMemo(() => {
     if (serverCoupons && serverCoupons.length > 0) {
@@ -168,6 +178,10 @@ export function CouponsDirectoryPage() {
       list = list.filter((c) => c.status === statusFilter)
     }
 
+    if (batchFilter !== 'all') {
+      list = list.filter((c) => c.batchId === batchFilter)
+    }
+
     if (dateFilter) {
       list = list.filter((c) => {
         const d = (c.usedAt || c.createdAt || '').slice(0, 10)
@@ -176,7 +190,7 @@ export function CouponsDirectoryPage() {
     }
 
     return list.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
-  }, [serverCoupons, coupons, participantMap, searchQuery, statusFilter, dateFilter, currentPage])
+  }, [serverCoupons, coupons, participantMap, searchQuery, statusFilter, batchFilter, dateFilter, currentPage])
 
   const totalPages = Math.max(1, Math.ceil(effectiveFilteredCount / PAGE_SIZE))
 
@@ -274,7 +288,7 @@ export function CouponsDirectoryPage() {
       {/* Filters Toolbar */}
       <div className="border border-[#E8E3D8] bg-white p-3.5 rounded-[6px] shadow-2xs space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-          <div className="sm:col-span-6 relative">
+          <div className="sm:col-span-4 relative">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" />
             <input
               type="text"
@@ -286,6 +300,24 @@ export function CouponsDirectoryPage() {
               placeholder="Search serial no, coupon code, name, phone..."
               className="w-full border border-[#E8E3D8] bg-[#FAF8F5] pl-8 pr-3 py-1.5 text-xs text-stone-900 placeholder-stone-400 outline-none focus:border-[#9A7B4F] rounded-[6px]"
             />
+          </div>
+
+          <div className="sm:col-span-3">
+            <select
+              value={batchFilter}
+              onChange={(e) => {
+                setBatchFilter(e.target.value)
+                setCurrentPage(1)
+              }}
+              className="w-full border border-[#E8E3D8] bg-[#FAF8F5] px-3 py-1.5 text-xs text-stone-700 outline-none focus:border-[#9A7B4F] rounded-[6px]"
+            >
+              <option value="all">All Batches ({availableBatches.length})</option>
+              {availableBatches.map((b: any) => (
+                <option key={b.id} value={b.id}>
+                  {b.name || b.batchName || b.id}{b.startId ? ` (${b.startId})` : ''}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="sm:col-span-3">
@@ -303,7 +335,7 @@ export function CouponsDirectoryPage() {
             </select>
           </div>
 
-          <div className="sm:col-span-3">
+          <div className="sm:col-span-2">
             <input
               type="date"
               value={dateFilter}

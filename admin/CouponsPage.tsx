@@ -68,11 +68,31 @@ export function CouponsPage() {
   const handleGenerateAndDownloadCsv = async () => {
     if (count <= 0) return
     setIsGeneratingCsv(true)
-    const { prefixes: startPrefixes, rowInSeries: startRowInSeries } = getSeriesForGlobalRow(nextRecommendedSerial)
-    setProgressMsg(`Generating ${count.toLocaleString()} coupons (${perPrefix.toLocaleString()} each for ${startPrefixes.join(', ')} starting from #${startRowInSeries})...`)
+    setProgressMsg('Checking existing batches in database...')
 
     try {
-      const finalBatchName = batchName.trim() || `Batch #${(data.batches || []).length + 1} (${count.toLocaleString()} pcs)`
+      // Always fetch latest batches & totalCoupons from DB so we never reset to A00001
+      const latest = await api.getDirectoryCoupons(new URLSearchParams({ limit: '1' }))
+      const latestBatches = (latest.ok && Array.isArray(latest.batches) && latest.batches.length > 0)
+        ? latest.batches
+        : (data.batches || [])
+
+      let resolvedMax = getMaxSerialNumber(latestBatches, coupons || [])
+      if (resolvedMax === 0) {
+        const totalExisting =
+          latest.totalCoupons ||
+          data.totalCouponsCount ||
+          latestBatches.reduce((sum, b) => sum + (b.count || 0), 0)
+        if (totalExisting > 0) {
+          resolvedMax = Math.floor(totalExisting / 4)
+        }
+      }
+
+      const startSerialToUse = resolvedMax + 1
+      const { prefixes: startPrefixes, rowInSeries: startRowInSeries } = getSeriesForGlobalRow(startSerialToUse)
+      setProgressMsg(`Generating ${count.toLocaleString()} coupons (${perPrefix.toLocaleString()} each for ${startPrefixes.join(', ')} starting from #${startRowInSeries})...`)
+
+      const finalBatchName = batchName.trim() || `Batch #${latestBatches.length + 1} (${count.toLocaleString()} pcs)`
       const { coupons: newCoupons } = await generateCouponBatch(
         count,
         finalBatchName,
@@ -80,7 +100,7 @@ export function CouponsPage() {
           const pct = Math.round((saved / total) * 100)
           setProgressMsg(`Saving to database... ${saved.toLocaleString()} / ${total.toLocaleString()} (${pct}%)`)
         },
-        nextRecommendedSerial
+        startSerialToUse
       )
 
       const safeName = finalBatchName.replace(/[\\/:*?"<>|]+/g, '_').trim()
