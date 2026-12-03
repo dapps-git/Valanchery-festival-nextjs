@@ -313,8 +313,17 @@ export function LuckyDrawPage() {
     const drawDurationMs = competitionType === 'Mega' ? 15000 : 4200
     const startedAt = Date.now()
 
+    // Shuffle a copy of eligiblePool so names cycle across ALL participants (not just the first few)
+    const shuffledPool = [...eligiblePool]
+    for (let i = shuffledPool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1))
+      const tmp = shuffledPool[i]
+      shuffledPool[i] = shuffledPool[j]
+      shuffledPool[j] = tmp
+    }
+
     setPreviewWinner(chosen)
-    setDisplay(eligiblePool[0] || chosen)
+    setDisplay(shuffledPool[0] || chosen)
     setPhase('spinning')
     setIsSpinningWheel(true)
     setProgress(0)
@@ -348,8 +357,8 @@ export function LuckyDrawPage() {
         return
       }
 
-      tickIndex = (tickIndex + 1) % eligiblePool.length
-      setDisplay(eligiblePool[tickIndex])
+      tickIndex = (tickIndex + 1) % shuffledPool.length
+      setDisplay(shuffledPool[tickIndex])
 
       // Smoothly slow down cycling near the end
       const nextDelay = Math.round(65 + Math.pow(ratio, 2.2) * 320)
