@@ -9,8 +9,14 @@ export interface BannerSlide {
   link: string
 }
 
-// Column 1: 3 banner slides
+// Column 1: 4 banner slides
 const COLUMN_1_SLIDES: BannerSlide[] = [
+  {
+    id: 'col1-all-in-one',
+    src: '/bayment-all-in-one-poster.jpg',
+    alt: 'Bayment Making It Easy - Energy, Living & Purity',
+    link: '#register',
+  },
   {
     id: 'col1-appliances',
     src: '/bayment-appliances-offer-poster.jpg',
