@@ -351,6 +351,15 @@ export const api = {
     return res.json()
   },
 
+  async bulkDeleteParticipants(payload: { ids?: string[]; deleteAll?: boolean }): Promise<{ ok: boolean; deletedCount?: number; restoredCoupons?: number; error?: string }> {
+    const res = await fetchWithTimeout(`${API_BASE}/participants/bulk-delete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }, 30000)
+    return res.json()
+  },
+
   // Prizes
   async addPrize(prize: Omit<Prize, 'id'>): Promise<{ ok: boolean; prize: Prize }> {
     const res = await fetchWithTimeout(`${API_BASE}/prizes`, {

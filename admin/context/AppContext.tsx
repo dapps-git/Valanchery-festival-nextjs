@@ -44,6 +44,7 @@ interface AppContextValue {
   ) => Promise<{ added: number; duplicates: number; invalid: number }>
   updateParticipant: (id: string, patch: Partial<Participant>) => void
   deleteParticipant: (id: string) => void
+  bulkDeleteParticipants: (ids: string[], deleteAll?: boolean) => Promise<{ ok: boolean; deletedCount?: number; restoredCoupons?: number; error?: string }>
   addPrize: (prize: Omit<Prize, 'id'>) => string
   updatePrize: (id: string, patch: Partial<Prize>) => void
   deletePrize: (id: string) => void
@@ -562,6 +563,50 @@ export function AppProvider({ children }: { children: ReactNode }) {
           }
         })
         refreshData().catch(() => {})
+      },
+      bulkDeleteParticipants: async (ids, deleteAll = false) => {
+        const res = await api.bulkDeleteParticipants(deleteAll ? { deleteAll: true } : { ids })
+        if (res && res.ok) {
+          const idSet = new Set(ids)
+          setData((prev) => {
+            const removedCoupons = new Set(
+              (prev.participants || [])
+                .filter((p) => deleteAll || idSet.has(p.id))
+                .map((p) => p.couponId)
+                .filter(Boolean) as string[]
+            )
+            const restoredCoupons = (prev.coupons || []).map((c) =>
+              removedCoupons.has(c.id)
+                ? {
+                    ...c,
+                    status: 'Unused' as const,
+                    usedAt: undefined,
+                    usedByParticipantId: undefined,
+                    usedByParticipantName: undefined,
+                    usedByParticipantPhone: undefined,
+                  }
+                : c
+            )
+            const remainingParticipants = deleteAll
+              ? []
+              : (prev.participants || []).filter((p) => !idSet.has(p.id))
+            const remainingWinners = deleteAll
+              ? []
+              : (prev.winners || []).filter((w) => !idSet.has(w.participantId))
+
+            return {
+              ...prev,
+              participants: remainingParticipants,
+              winners: remainingWinners,
+              coupons: restoredCoupons,
+              usedCouponsCount: deleteAll
+                ? 0
+                : Math.max(0, (prev.usedCouponsCount || 0) - removedCoupons.size),
+            }
+          })
+          refreshData().catch(() => {})
+        }
+        return res
       },
       addPrize: (prize) => {
         const id = (prize as any).id || `prize-${Date.now()}`
