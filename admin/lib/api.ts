@@ -357,7 +357,23 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }, 30000)
-    return res.json()
+
+    const ct = res.headers.get('content-type') || ''
+    if (ct.includes('application/json')) {
+      return res.json()
+    }
+
+    // Fallback if backend hasn't deployed /bulk-delete yet and specific IDs were selected
+    if (res.status === 404 && Array.isArray(payload.ids) && payload.ids.length > 0) {
+      let deletedCount = 0
+      for (const id of payload.ids) {
+        const single = await this.deleteParticipant(id).catch(() => ({ ok: false }))
+        if (single?.ok) deletedCount++
+      }
+      return { ok: deletedCount > 0, deletedCount }
+    }
+
+    return { ok: false, error: `Server returned ${res.status} (bulk-delete endpoint not deployed yet)` }
   },
 
   // Prizes
