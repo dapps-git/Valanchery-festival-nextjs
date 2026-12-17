@@ -427,4 +427,74 @@ router.delete('/:id', requireAdminAuth, async (req, res) => {
   }
 })
 
+// 7. Strict Bulk Delete Participants ONLY (admin only - restores coupons to Unused, NEVER deletes coupons)
+router.post('/bulk-delete', requireAdminAuth, async (req, res) => {
+  try {
+    const { ids, deleteAll } = req.body || {}
+    const filter: Record<string, any> = deleteAll
+      ? {}
+      : Array.isArray(ids) && ids.length > 0
+        ? { id: { $in: ids } }
+        : { _id: null }
+
+    const targets = await Participant.find(filter, { id: 1, couponId: 1 }).lean()
+    if (targets.length === 0) {
+      return res.json({ ok: true, deletedCount: 0, restoredCoupons: 0 })
+    }
+
+    const targetIds = targets.map((p: any) => p.id).filter(Boolean)
+    const couponIds = Array.from(
+      new Set(
+        targets
+          .map((p: any) => (p.couponId ? String(p.couponId).trim().toUpperCase() : ''))
+          .filter(Boolean)
+      )
+    )
+
+    let restoredCoupons = 0
+    if (couponIds.length > 0) {
+      const affectedCoupons = await Coupon.find({ id: { $in: couponIds } }, { id: 1, batchId: 1 }).lean()
+      const restoreRes = await Coupon.updateMany(
+        { id: { $in: couponIds } },
+        {
+          $set: { status: 'Unused' },
+          $unset: {
+            usedAt: 1,
+            usedByParticipantId: 1,
+            usedByParticipantName: 1,
+            usedByParticipantPhone: 1,
+          },
+        }
+      )
+      restoredCoupons = restoreRes.modifiedCount || 0
+
+      // Adjust batch counts per batchId
+      const batchCounts = new Map<string, number>()
+      for (const c of affectedCoupons as any[]) {
+        if (c.batchId) {
+          batchCounts.set(c.batchId, (batchCounts.get(c.batchId) || 0) + 1)
+        }
+      }
+      for (const [batchId, qty] of batchCounts.entries()) {
+        await CouponBatch.updateOne(
+          { id: batchId },
+          { $inc: { usedCount: -qty, unusedCount: qty } }
+        ).catch(() => { })
+      }
+    }
+
+    const { Winner } = await import('../models/Winner.js')
+    await Winner.deleteMany({ participantId: { $in: targetIds } }).catch(() => { })
+    const delRes = await Participant.deleteMany({ id: { $in: targetIds } })
+
+    res.json({
+      ok: true,
+      deletedCount: delRes.deletedCount || targetIds.length,
+      restoredCoupons,
+    })
+  } catch (error: any) {
+    res.status(500).json({ ok: false, error: error.message })
+  }
+})
+
 export default router

@@ -24,7 +24,7 @@ import {
 const PAGE = 10
 
 export function ParticipantsPage() {
-  const { data, deleteParticipant, registerParticipant, getPrize, getDraw } = useApp()
+  const { data, deleteParticipant, bulkDeleteParticipants, registerParticipant, getPrize, getDraw } = useApp()
   const [q, setQ] = useState('')
   const [status, setStatus] = useState('')
   const [winnerFilter, setWinnerFilter] = useState('')
@@ -32,6 +32,9 @@ export function ParticipantsPage() {
   const [view, setView] = useState<Participant | null>(null)
   const [showAddModal, setShowAddModal] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<Participant | null>(null)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [bulkDeleteMode, setBulkDeleteMode] = useState<'selected' | 'all' | null>(null)
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false)
   const [newParticipant, setNewParticipant] = useState({
     name: '',
     phone: '',
@@ -103,6 +106,38 @@ export function ParticipantsPage() {
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE))
   const rows = filtered.slice((page - 1) * PAGE, page * PAGE)
 
+  const allPageSelected = rows.length > 0 && rows.every((p) => selectedIds.has(p.id))
+  const allFilteredSelected = filtered.length > 0 && filtered.every((p) => selectedIds.has(p.id))
+
+  const toggleSelectRow = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const toggleSelectPage = () => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (allPageSelected) {
+        rows.forEach((p) => next.delete(p.id))
+      } else {
+        rows.forEach((p) => next.add(p.id))
+      }
+      return next
+    })
+  }
+
+  const selectAllFiltered = () => {
+    setSelectedIds(new Set(filtered.map((p) => p.id)))
+  }
+
+  const clearSelection = () => {
+    setSelectedIds(new Set())
+  }
+
   const activeInPoolCount = data.participants.filter(
     (p) => p.status === 'Active' && !winnerMap.has(p.id)
   ).length
@@ -173,6 +208,25 @@ export function ParticipantsPage() {
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {selectedIds.size > 0 && (
+            <button
+              onClick={() => setBulkDeleteMode('selected')}
+              className="inline-flex items-center gap-1.5 border border-red-300 bg-red-50 hover:bg-red-100 px-3.5 py-2 text-xs font-medium text-red-700 transition rounded-[6px] shadow-2xs cursor-pointer"
+            >
+              <Trash2 size={13} />
+              <span>Delete Selected ({selectedIds.size})</span>
+            </button>
+          )}
+          {data.participants.length > 0 && (
+            <button
+              onClick={() => setBulkDeleteMode('all')}
+              className="inline-flex items-center gap-1.5 border border-red-200 bg-white hover:bg-red-50 px-3.5 py-2 text-xs font-normal text-red-700 transition rounded-[6px] shadow-2xs cursor-pointer"
+              title="Delete all participants only (coupons are NOT deleted)"
+            >
+              <Trash2 size={13} />
+              <span>Delete All Participants</span>
+            </button>
+          )}
           <button
             onClick={handleExportCsv}
             className="inline-flex items-center gap-1.5 border border-[#E8E3D8] bg-white hover:bg-[#FAF8F5] px-3.5 py-2 text-xs font-normal text-stone-700 transition rounded-[6px] shadow-2xs cursor-pointer"
@@ -281,12 +335,51 @@ export function ParticipantsPage() {
         )}
       </div>
 
+      {/* Selection Banner */}
+      {selectedIds.size > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border border-amber-200 bg-amber-50/70 px-4 py-2 rounded-[6px] text-xs text-stone-800">
+          <div className="flex flex-wrap items-center gap-2">
+            <span>
+              <strong>{selectedIds.size}</strong> participant{selectedIds.size === 1 ? '' : 's'} selected.
+            </span>
+            {!allFilteredSelected && filtered.length > rows.length && (
+              <button
+                type="button"
+                onClick={selectAllFiltered}
+                className="font-semibold text-[#9A7B4F] hover:underline cursor-pointer"
+              >
+                Select all {filtered.length} matching participants
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={clearSelection}
+              className="text-stone-500 hover:text-stone-800 underline cursor-pointer"
+            >
+              Clear
+            </button>
+          </div>
+          <span className="text-[11px] text-stone-500">
+            Deleting participants restores their coupons to Unused (coupons are never deleted).
+          </span>
+        </div>
+      )}
+
       {/* Table */}
       <div className="border border-[#E8E3D8] bg-white rounded-[6px] shadow-2xs overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[680px] text-left text-xs" style={{ fontWeight: 500 }}>
             <thead className="border-b-2 border-[#E8E3D8] bg-[#F5F2EB] text-[11px] text-stone-700 uppercase tracking-wider" style={{ fontWeight: 700 }}>
               <tr>
+                <th className="w-10 px-3 py-3 text-center">
+                  <input
+                    type="checkbox"
+                    checked={allPageSelected}
+                    onChange={toggleSelectPage}
+                    title="Select all on this page"
+                    className="h-3.5 w-3.5 accent-[#1E1B18] cursor-pointer"
+                  />
+                </th>
                 <th className="w-12 px-4 py-3 text-center">#</th>
                 <th className="px-4 py-3">Name</th>
                 <th className="px-4 py-3">Phone</th>
@@ -312,6 +405,14 @@ export function ParticipantsPage() {
                     }`}
                     style={{ color: '#1c1917' }}
                   >
+                    <td className="w-10 px-3 py-3 text-center">
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.has(p.id)}
+                        onChange={() => toggleSelectRow(p.id)}
+                        className="h-3.5 w-3.5 accent-[#1E1B18] cursor-pointer"
+                      />
+                    </td>
                     <td className="w-12 px-4 py-3 text-center font-mono text-[11px]" style={{ color: isMegaWinner ? '#b45309' : '#78716c', fontWeight: 700 }}>
                       {isMegaWinner ? (
                         <span className="inline-flex items-center justify-center gap-0.5">
@@ -405,7 +506,7 @@ export function ParticipantsPage() {
               })}
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-4 py-10 text-center text-xs text-stone-400 font-light">
+                  <td colSpan={8} className="px-4 py-10 text-center text-xs text-stone-400 font-light">
                     No participants found.
                   </td>
                 </tr>
@@ -608,6 +709,49 @@ export function ParticipantsPage() {
           const id = deleteTarget.id
           setDeleteTarget(null)
           await deleteParticipant(id)
+        }}
+      />
+
+      {/* Strict Bulk / Select-All Delete Participants Confirmation Modal */}
+      <DeleteConfirmModal
+        isOpen={Boolean(bulkDeleteMode)}
+        title={bulkDeleteMode === 'all' ? 'Delete ALL Participants' : `Delete ${selectedIds.size} Selected Participants`}
+        itemName={
+          bulkDeleteMode === 'all'
+            ? `All ${data.participants.length} Participants`
+            : `${selectedIds.size} Selected Participants`
+        }
+        itemType="Participants Only"
+        isDeleting={isBulkDeleting}
+        warningDetails={
+          <>
+            You are about to permanently delete{' '}
+            <strong className="font-semibold text-red-950">
+              {bulkDeleteMode === 'all' ? `ALL ${data.participants.length}` : selectedIds.size} participant(s)
+            </strong>{' '}
+            (and any winner records linked to them).{' '}
+            <strong>No coupons will be deleted</strong> — all associated coupons will be restored back to{' '}
+            <strong>Unused</strong> status.
+          </>
+        }
+        onClose={() => {
+          if (!isBulkDeleting) setBulkDeleteMode(null)
+        }}
+        onConfirm={async () => {
+          if (!bulkDeleteMode) return
+          setIsBulkDeleting(true)
+          try {
+            if (bulkDeleteMode === 'all') {
+              await bulkDeleteParticipants([], true)
+            } else {
+              await bulkDeleteParticipants(Array.from(selectedIds), false)
+            }
+            setSelectedIds(new Set())
+            setBulkDeleteMode(null)
+            setPage(1)
+          } finally {
+            setIsBulkDeleting(false)
+          }
         }}
       />
     </div>
