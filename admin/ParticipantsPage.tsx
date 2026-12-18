@@ -741,14 +741,20 @@ export function ParticipantsPage() {
           if (!bulkDeleteMode) return
           setIsBulkDeleting(true)
           try {
-            if (bulkDeleteMode === 'all') {
-              await bulkDeleteParticipants([], true)
-            } else {
-              await bulkDeleteParticipants(Array.from(selectedIds), false)
+            const res =
+              bulkDeleteMode === 'all'
+                ? await bulkDeleteParticipants((data.participants || []).map((p) => p.id), true)
+                : await bulkDeleteParticipants(Array.from(selectedIds), false)
+
+            if (!res?.ok) {
+              alert(res?.error || 'Failed to delete participants. Please try again.')
+              return
             }
             setSelectedIds(new Set())
             setBulkDeleteMode(null)
             setPage(1)
+          } catch (err: any) {
+            alert(err?.message || 'Failed to delete participants.')
           } finally {
             setIsBulkDeleting(false)
           }
