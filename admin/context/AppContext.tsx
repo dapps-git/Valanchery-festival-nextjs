@@ -565,7 +565,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         refreshData().catch(() => {})
       },
       bulkDeleteParticipants: async (ids, deleteAll = false) => {
-        const res = await api.bulkDeleteParticipants(deleteAll ? { deleteAll: true } : { ids })
+        const res = await api.bulkDeleteParticipants(deleteAll ? { ids, deleteAll: true } : { ids })
         if (res && res.ok) {
           const idSet = new Set(ids)
           setData((prev) => {

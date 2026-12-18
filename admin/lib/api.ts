@@ -363,12 +363,16 @@ export const api = {
       return res.json()
     }
 
-    // Fallback if backend hasn't deployed /bulk-delete yet and specific IDs were selected
+    // Fallback if backend hasn't deployed /bulk-delete yet and IDs are available
     if (res.status === 404 && Array.isArray(payload.ids) && payload.ids.length > 0) {
       let deletedCount = 0
-      for (const id of payload.ids) {
-        const single = await this.deleteParticipant(id).catch(() => ({ ok: false }))
-        if (single?.ok) deletedCount++
+      const CHUNK = 10
+      for (let i = 0; i < payload.ids.length; i += CHUNK) {
+        const slice = payload.ids.slice(i, i + CHUNK)
+        const results = await Promise.allSettled(slice.map((id) => this.deleteParticipant(id)))
+        for (const r of results) {
+          if (r.status === 'fulfilled' && r.value?.ok) deletedCount++
+        }
       }
       return { ok: deletedCount > 0, deletedCount }
     }
