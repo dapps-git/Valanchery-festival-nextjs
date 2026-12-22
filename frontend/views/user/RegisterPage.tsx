@@ -64,13 +64,13 @@ export function RegisterPage() {
       return
     }
 
-    // If not yet 13 characters:
-    if (clean.length !== 13) {
+    // If not yet 14 characters:
+    if (clean.length !== 14) {
       // ONLY show the length error if explicitly triggered by blur, Enter, or submit
       if (immediate) {
         setTokenStatus({
           status: 'Invalid',
-          message: 'Please enter a valid 13-character coupon code.',
+          message: 'Please enter a valid 14-character coupon code.',
         })
       }
       return
@@ -155,15 +155,15 @@ export function RegisterPage() {
   }
 
   const handleCouponBlur = () => {
-    const clean = (extractCouponId(form.couponId) || form.couponId.replace(/[^A-Za-z0-9]/g, '')).slice(0, 13).toUpperCase()
+    const clean = (extractCouponId(form.couponId) || form.couponId.replace(/[^A-Za-z0-9]/g, '')).slice(0, 14).toUpperCase()
     if (!clean) {
       setTokenStatus({ status: 'Idle', message: '' })
       return
     }
-    if (clean.length < 13) {
+    if (clean.length < 14) {
       setTokenStatus({
         status: 'Invalid',
-        message: 'Please enter a valid 13-character coupon code.',
+        message: 'Please enter a valid 14-character coupon code.',
       })
       return
     }
@@ -173,12 +173,12 @@ export function RegisterPage() {
   const handleCouponKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
       e.preventDefault()
-      const clean = (extractCouponId(form.couponId) || form.couponId.replace(/[^A-Za-z0-9]/g, '')).slice(0, 13).toUpperCase()
+      const clean = (extractCouponId(form.couponId) || form.couponId.replace(/[^A-Za-z0-9]/g, '')).slice(0, 14).toUpperCase()
       if (!clean) return
-      if (clean.length < 13) {
+      if (clean.length < 14) {
         setTokenStatus({
           status: 'Invalid',
-          message: 'Please enter a valid 13-character coupon code.',
+          message: 'Please enter a valid 14-character coupon code.',
         })
         return
       }
@@ -256,12 +256,12 @@ export function RegisterPage() {
     if (!form.couponId.trim()) {
       next.couponId = 'Coupon code is required'
     } else {
-      const cleanToken = (extractCouponId(form.couponId) || form.couponId.replace(/[^A-Za-z0-9]/g, '')).slice(0, 13).toUpperCase()
-      if (cleanToken.length !== 13) {
-        next.couponId = 'Please enter a valid 13-character coupon code.'
+      const cleanToken = (extractCouponId(form.couponId) || form.couponId.replace(/[^A-Za-z0-9]/g, '')).slice(0, 14).toUpperCase()
+      if (cleanToken.length !== 14) {
+        next.couponId = 'Please enter a valid 14-character coupon code.'
         setTokenStatus({
           status: 'Invalid',
-          message: 'Please enter a valid 13-character coupon code.',
+          message: 'Please enter a valid 14-character coupon code.',
         })
       } else {
         if (tokenStatus.status === 'Valid' && lastValidatedTokenRef.current === cleanToken) {
@@ -454,7 +454,7 @@ export function RegisterPage() {
                     </label>
                     {form.couponId && tokenStatus.status !== 'Valid' && tokenStatus.status !== 'Used' && (
                       <span className="text-[10px] font-mono text-slate-400">
-                        {form.couponId.length}/13
+                        {form.couponId.length}/14
                       </span>
                     )}
                   </div>
@@ -514,7 +514,7 @@ export function RegisterPage() {
                         <input
                           type="text"
                           value={form.couponId}
-                          maxLength={13}
+                          maxLength={14}
                           onChange={(e) => handleCouponChange(e.target.value)}
                           onPaste={(e) => {
                             const pasted = e.clipboardData?.getData('text') || ''
