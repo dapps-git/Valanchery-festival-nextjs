@@ -1,8 +1,8 @@
 import { MongoClient, Db } from 'mongodb'
 
 const options = {
-  maxPoolSize: 5,
-  minPoolSize: 0,
+  maxPoolSize: 50,
+  minPoolSize: 2,
   serverSelectionTimeoutMS: 5000,
   connectTimeoutMS: 5000,
   socketTimeoutMS: 10000,

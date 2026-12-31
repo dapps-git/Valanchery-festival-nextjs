@@ -3,13 +3,13 @@ import { connectDB } from '@/lib/db'
 
 export const dynamic = 'force-dynamic'
 
-// Server-side IP rate limiting: 20 coupons per 30 minutes, then 2-hour break
+// Server-side IP rate limiting: 200 coupons per 30 minutes per IP (supports shared festival Wi-Fi)
 const ipRegistrationRecords = new Map<string, { timestamps: number[]; lockoutUntil?: number }>()
 
 function checkIpRateLimit(ip: string): { isBlocked: boolean; message: string } {
   const now = Date.now()
   const windowMs = 30 * 60 * 1000 // 30 minutes
-  const maxRegistrations = 20
+  const maxRegistrations = 200
   const lockoutMs = 2 * 60 * 60 * 1000 // 2 hours
 
   let rec = ipRegistrationRecords.get(ip)
@@ -43,7 +43,7 @@ function checkIpRateLimit(ip: string): { isBlocked: boolean; message: string } {
 
 function recordIpRegistration(ip: string) {
   const now = Date.now()
-  const maxRegistrations = 20
+  const maxRegistrations = 200
   const lockoutMs = 2 * 60 * 60 * 1000
   let rec = ipRegistrationRecords.get(ip)
   if (!rec) {

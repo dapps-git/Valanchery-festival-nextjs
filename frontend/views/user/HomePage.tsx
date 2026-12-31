@@ -24,7 +24,7 @@ export function HomePage() {
         <section className="relative w-full bg-white border-b border-slate-200/80 overflow-hidden p-0 m-0">
           <div className="w-full p-0 m-0">
             <img
-              src="/festival-coupon-banner.png"
+              src="/festival-coupon-banner.jpg"
               alt="Official Valanchery Shopping Festival Lucky Draw Coupon Ticket"
               className="w-full h-auto block select-none rounded-none"
               loading="lazy"
