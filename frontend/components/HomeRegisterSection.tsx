@@ -73,11 +73,9 @@ export function HomeRegisterSection() {
       setTokenStatus({ status: 'Idle', message: '' })
       return
     }
-    if (clean.length !== 14) {
     if (clean.length < 5 || clean.length > 16) {
       setTokenStatus({
         status: 'Invalid',
-        message: 'Please enter a valid 14-character coupon code.',
         message: 'Please enter a valid coupon code.',
       })
       return
@@ -196,8 +194,6 @@ export function HomeRegisterSection() {
       next.couponId = 'Coupon code is required'
     } else {
       const cleanToken = extractCouponId(form.couponId) || form.couponId.replace(/[^A-Za-z0-9]/g, '').trim().toUpperCase()
-      if (cleanToken.length !== 14) {
-        next.couponId = 'Please enter a valid 14-character coupon code.'
       if (cleanToken.length < 5 || cleanToken.length > 16) {
         next.couponId = 'Please enter a valid coupon code.'
       } else {
@@ -464,7 +460,6 @@ export function HomeRegisterSection() {
                       type="text"
                       value={form.couponId}
                       onChange={(e) => handleCouponChange(e.target.value)}
-                      placeholder="Enter 14-digit coupon code"
                       placeholder="Enter 13-digit coupon code"
                       className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 font-mono text-sm font-semibold text-slate-900 outline-none focus:border-[#0891b2] focus:ring-2 focus:ring-cyan-500/20 pr-28 transition"
                     />
