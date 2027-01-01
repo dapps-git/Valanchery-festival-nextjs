@@ -9,8 +9,14 @@ export interface BannerSlide {
   link: string
 }
 
-// Column 1: 4 banner slides
+// Column 1: 5 banner slides
 const COLUMN_1_SLIDES: BannerSlide[] = [
+  {
+    id: 'col1-solar-emi',
+    src: '/bayment-solar-emi-poster.jpg',
+    alt: 'Bayment Solar Interest-Free Installments',
+    link: '#register',
+  },
   {
     id: 'col1-all-in-one',
     src: '/bayment-all-in-one-poster.jpg',
@@ -37,8 +43,14 @@ const COLUMN_1_SLIDES: BannerSlide[] = [
   },
 ]
 
-// Column 2: 3 banner slides
+// Column 2: 4 banner slides
 const COLUMN_2_SLIDES: BannerSlide[] = [
+  {
+    id: 'col2-purity-installment',
+    src: '/bayment-purity-installment-poster.jpg',
+    alt: 'Bayment Purity Water Purifier Interest-Free Installments',
+    link: '#register',
+  },
   {
     id: 'col2-solar-subsidy',
     src: '/bayment-solar-subsidy-poster.jpg',
