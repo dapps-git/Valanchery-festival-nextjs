@@ -14,9 +14,19 @@ export function HomePage() {
       {/* Main Page Content Container */}
       <main className="pt-9 sm:pt-12 pb-12 w-full overflow-x-hidden">
         {/* ─────────────────────────────────────────────────────────────
-            FOLD 1: 2-COLUMN SQUARE AD BANNERS (Slow Slide-Down Slideshows)
+            FOLD 1: RECTANGLE AD BANNER (2-column square slider temporarily hidden)
         ─────────────────────────────────────────────────────────────── */}
-        <FestivalThreeAdsSection />
+        {/* <FestivalThreeAdsSection /> */}
+        <section className="relative w-full bg-white border-b border-slate-200/80 overflow-hidden p-0 m-0">
+          <a href="#register" className="block w-full p-0 m-0" title="Bayment Solar Interest-Free EMI">
+            <img
+              src="/bayment-solar-emi-rect-banner.jpg"
+              alt="Bayment Solar Interest-Free EMI"
+              className="w-full h-auto block select-none rounded-none"
+              loading="eager"
+            />
+          </a>
+        </section>
 
         {/* ─────────────────────────────────────────────────────────────
             FOLD 2: OFFICIAL FESTIVAL COUPON TICKET (Full-Width Edge-to-Edge, Zero Border Radius)
